@@ -9,6 +9,3 @@ pnpm generate        # src/db/schema.ts から drizzle/ にマイグレーショ
 pnpm local:migrate   # ローカルの D1 にマイグレーションを適用
 pnpm dev             # http://localhost:8787
 ```
-
-- ローカルの D1 / R2 は `.cloudflare/state` に作られる。
-- `.env` の `CLOUDFLARE_*` はリモートの D1 を操作するときだけ使う。ローカルで動かすだけならダミーのままでよい。

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": ["src"],
+  "entryPointStrategy": "expand",
+  "exclude": ["**/*.test.*", "src/routeTree.gen.ts"],
+  "out": "dist-docs",
+  "plugin": ["typedoc-plugin-mermaid"],
+  "validation": { "notExported": false }
+}

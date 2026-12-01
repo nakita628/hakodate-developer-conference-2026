@@ -9,7 +9,8 @@ import { preset } from './lint/preset'
 export default defineConfig(({ mode }) => ({
   // lint/（この preset と自作ルール）は lint の対象から外し、整形だけする。
   // 自作ルールは型のない AST を扱う素の JS なので、src 向けの型のルールに合わない。
-  ...preset({ tailwind: true, lintIgnore: ['lint/**'] }),
+  // .pnpmfile.cjs も pnpm が読む素の CommonJS なので同じ扱いにする。
+  ...preset({ tailwind: true, lintIgnore: ['lint/**', '.pnpmfile.cjs'] }),
   plugins: [
     tanstackRouter({ target: 'react', autoCodeSplitting: true }),
     react(),

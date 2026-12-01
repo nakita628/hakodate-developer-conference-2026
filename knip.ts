@@ -15,6 +15,9 @@ export default {
   entry: [
     // Worker の入口。cloudflare.config.ts の `entrypoint` が文字列で指すので、knip からは見えない。
     'src/index.ts!',
+    // ファイルベースのルート。TanStack Router のプラグインが src/routeTree.gen.ts に集めて読むが、
+    // その生成物は .gitignore に入っていて knip からは見えない。
+    'src/routes/**/*.tsx!',
     // ツールが名前で読む設定ファイル（knip にプラグインがない）。
     // cf と @cloudflare/vite-plugin が読む Worker の設定
     'cloudflare.config.ts',

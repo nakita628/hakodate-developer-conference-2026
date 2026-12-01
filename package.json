@@ -17,7 +17,8 @@
     "prisma:generate": "prisma generate && drizzler src/db/schema.ts -o docs/db/ && vp fmt ER.md docs/db/README.md",
     "format:tsp": "tsp format main.tsp",
     "lint:tsp": "tsp compile . --no-emit",
-    "knip": "knip"
+    "knip": "knip",
+    "docs:generate": "typedoc"
   },
   "dependencies": {
     "@hono/zod-openapi": "1.6.3",
@@ -63,6 +64,8 @@
     "knip": "6.49.0",
     "prisma": "7.10.1",
     "tailwindcss": "4.3.5",
+    "typedoc": "0.28.20",
+    "typedoc-plugin-mermaid": "1.12.0",
     "typescript": "7.0.2",
     "typespeclint": "0.0.1",
     "vite": "npm:@voidzero-dev/vite-plus-core@1.6.0",
