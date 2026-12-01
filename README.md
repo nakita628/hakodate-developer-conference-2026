@@ -9,3 +9,7 @@ pnpm generate        # src/db/schema.ts から drizzle/ にマイグレーショ
 pnpm local:migrate   # ローカルの D1 にマイグレーションを適用
 pnpm dev             # http://localhost:8787
 ```
+
+## ドキュメント
+
+https://nakita628.github.io/hakodate-developer-conference-2026/
