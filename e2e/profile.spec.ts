@@ -157,6 +157,9 @@ test.describe('プロフィールの編集', () => {
 
     await expect(cover).toHaveAttribute('src', /^\/api\/media\/covers\//u)
     await expect(cover).not.toHaveJSProperty('naturalWidth', 0)
-    await expect(page.locator('img[src^="/api/media/avatars/"]')).toHaveCount(0)
+    // 右カラム（aside）のおすすめユーザーはランダムで、プロフィール画像を持つ人が出ることがあるので除く
+    await expect(
+      page.locator('img[src^="/api/media/avatars/"]').and(page.locator(':not(aside *)')),
+    ).toHaveCount(0)
   })
 })
