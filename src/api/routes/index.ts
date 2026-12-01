@@ -32,10 +32,13 @@ export const PasswordSchema = z
   .string({ error: 'パスワードは文字列で入力してください' })
   .min(8, { error: 'パスワードは 8 文字以上で入力してください' })
   .max(72, { error: 'パスワードは 72 文字以内で入力してください' })
+  .refine((value) => new TextEncoder().encode(value).length <= 72, {
+    message: 'パスワードが長すぎます（日本語などは 1 文字で 3 バイトとして数えます）',
+  })
   .brand<'Password'>()
   .openapi({
     description:
-      'パスワード（平文、8〜72 文字）。ログインと、本人確認の「現在のパスワード」に使う。\nすでに保存されているパスワードとの照合なので、72 バイトの制約は付けない\n（制約より前に登録したユーザーが、ログインできなくならないように）。',
+      'パスワード（平文、8〜72 文字、UTF-8 で 72 バイト以内）。\n新規登録・ログイン・本人確認の「現在のパスワード」に共通で使う。',
   })
   .openapi('Password')
 
@@ -49,7 +52,7 @@ export const NewPasswordSchema = z
   .brand<'NewPassword'>()
   .openapi({
     description:
-      '変更後のパスワード（signupPassword と同じ制約、8〜72 文字、UTF-8 で 72 バイト以内）。\nPassword とは別の brand を付け、パスワード変更で currentPassword（Password）と\nnewPassword を取り違える（新しい方で照合する・古い方を保存する）ことを\n実行時バグではなく型エラーにする。',
+      '変更後のパスワード（password と同じ制約、8〜72 文字、UTF-8 で 72 バイト以内）。\nPassword とは別の brand を付け、パスワード変更で currentPassword（Password）と\nnewPassword を取り違える（新しい方で照合する・古い方を保存する）ことを\n実行時バグではなく型エラーにする。',
   })
   .openapi('NewPassword')
 
@@ -358,26 +361,12 @@ export const EmailSchema = z
   })
   .openapi('Email')
 
-export const SignupPasswordSchema = z
-  .string({ error: 'パスワードは文字列で入力してください' })
-  .min(8, { error: 'パスワードは 8 文字以上で入力してください' })
-  .max(72, { error: 'パスワードは 72 文字以内で入力してください' })
-  .refine((value) => new TextEncoder().encode(value).length <= 72, {
-    message: 'パスワードが長すぎます（日本語などは 1 文字で 3 バイトとして数えます）',
-  })
-  .brand<'Password'>()
-  .openapi({
-    description:
-      '新規登録で設定するパスワード（平文、8〜72 文字、UTF-8 で 72 バイト以内）。\nbrand は password と同じ Password（usecase では同じものとして扱う）。',
-  })
-  .openapi('SignupPassword')
-
 export const CreateUserRequestSchema = z
   .object({
     username: UsernameSchema.openapi({ description: 'ユーザー名' }),
     fullName: FullNameSchema.openapi({ description: '表示名' }),
     email: EmailSchema.openapi({ description: 'メールアドレス' }),
-    password: SignupPasswordSchema.openapi({ description: 'パスワード' }),
+    password: PasswordSchema.openapi({ description: 'パスワード' }),
   })
   .readonly()
   .openapi({

@@ -18,7 +18,10 @@ const LoginFieldsSchema = z
     password: z
       .string({ error: 'パスワードは文字列で入力してください' })
       .min(8, { error: 'パスワードは 8 文字以上で入力してください' })
-      .max(72, { error: 'パスワードは 72 文字以内で入力してください' }),
+      .max(72, { error: 'パスワードは 72 文字以内で入力してください' })
+      .refine((value) => new TextEncoder().encode(value).length <= 72, {
+        error: 'パスワードが長すぎます（日本語などは 1 文字で 3 バイトとして数えます）',
+      }),
   })
   .readonly()
 

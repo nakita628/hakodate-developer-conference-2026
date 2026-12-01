@@ -106,21 +106,8 @@ scalar username extends string;
 scalar email extends string;
 
 /**
- * パスワード（平文、8〜72 文字）。ログインと、本人確認の「現在のパスワード」に使う。
- * すでに保存されているパスワードとの照合なので、72 バイトの制約は付けない
- * （制約より前に登録したユーザーが、ログインできなくならないように）。
- */
-@minLength(8)
-@maxLength(72)
-@extension("x-error-message", "パスワードは文字列で入力してください")
-@extension("x-minLength-message", "パスワードは 8 文字以上で入力してください")
-@extension("x-maxLength-message", "パスワードは 72 文字以内で入力してください")
-@extension("x-brand", "Password")
-scalar password extends string;
-
-/**
- * 新規登録で設定するパスワード（平文、8〜72 文字、UTF-8 で 72 バイト以内）。
- * brand は password と同じ Password（usecase では同じものとして扱う）。
+ * パスワード（平文、8〜72 文字、UTF-8 で 72 バイト以内）。
+ * 新規登録・ログイン・本人確認の「現在のパスワード」に共通で使う。
  */
 @minLength(8)
 @maxLength(72)
@@ -129,10 +116,10 @@ scalar password extends string;
 @extension("x-maxLength-message", "パスワードは 72 文字以内で入力してください")
 @extension("x-refine", passwordBytesRefine)
 @extension("x-brand", "Password")
-scalar signupPassword extends string;
+scalar password extends string;
 
 /**
- * 変更後のパスワード（signupPassword と同じ制約、8〜72 文字、UTF-8 で 72 バイト以内）。
+ * 変更後のパスワード（password と同じ制約、8〜72 文字、UTF-8 で 72 バイト以内）。
  * Password とは別の brand を付け、パスワード変更で currentPassword（Password）と
  * newPassword を取り違える（新しい方で照合する・古い方を保存する）ことを
  * 実行時バグではなく型エラーにする。
@@ -469,7 +456,7 @@ model CreateUserRequest {
   email: email;
 
   /** パスワード */
-  password: signupPassword;
+  password: password;
 }
 
 /** 認証アプリが表示する 6 桁のコード（TOTP、RFC 6238）。 */

@@ -3573,19 +3573,19 @@ X にならい、英数字とアンダースコアのみ・15 文字以内。
 
 メールアドレス（RFC 形式）。正規化（前後の空白除去・小文字化）は zod に任せる。
 
-<h2 id="tocS_signupPassword">signupPassword</h2>
+<h2 id="tocS_password">password</h2>
 <!-- backwards compatibility -->
-<a id="schemasignuppassword"></a>
-<a id="schema_signupPassword"></a>
-<a id="tocSsignuppassword"></a>
-<a id="tocssignuppassword"></a>
+<a id="schemapassword"></a>
+<a id="schema_password"></a>
+<a id="tocSpassword"></a>
+<a id="tocspassword"></a>
 
 ```json
 "stringst"
 ```
 
-新規登録で設定するパスワード（平文、8〜72 文字、UTF-8 で 72 バイト以内）。
-brand は password と同じ Password（usecase では同じものとして扱う）。
+パスワード（平文、8〜72 文字、UTF-8 で 72 バイト以内）。
+新規登録・ログイン・本人確認の「現在のパスワード」に共通で使う。
 
 <h2 id="tocS_CreateUserRequest">CreateUserRequest</h2>
 <!-- backwards compatibility -->
@@ -3651,21 +3651,6 @@ brand は password と同じ Password（usecase では同じものとして扱�
 |type|/problems/unauthorized|
 |title|Unauthorized|
 |status|401|
-
-<h2 id="tocS_password">password</h2>
-<!-- backwards compatibility -->
-<a id="schemapassword"></a>
-<a id="schema_password"></a>
-<a id="tocSpassword"></a>
-<a id="tocspassword"></a>
-
-```json
-"stringst"
-```
-
-パスワード（平文、8〜72 文字）。ログインと、本人確認の「現在のパスワード」に使う。
-すでに保存されているパスワードとの照合なので、72 バイトの制約は付けない
-（制約より前に登録したユーザーが、ログインできなくならないように）。
 
 <h2 id="tocS_CreateSessionRequest">CreateSessionRequest</h2>
 <!-- backwards compatibility -->
@@ -4202,7 +4187,7 @@ ProfileView はこの値をそのまま `href` に渡すので、`javascript:` �
 "stringst"
 ```
 
-変更後のパスワード（signupPassword と同じ制約、8〜72 文字、UTF-8 で 72 バイト以内）。
+変更後のパスワード（password と同じ制約、8〜72 文字、UTF-8 で 72 バイト以内）。
 Password とは別の brand を付け、パスワード変更で currentPassword（Password）と
 newPassword を取り違える（新しい方で照合する・古い方を保存する）ことを
 実行時バグではなく型エラーにする。
