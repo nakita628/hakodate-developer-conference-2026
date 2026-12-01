@@ -20,3 +20,7 @@ runs:
     - name: Install dependencies
       shell: bash
       run: pnpm install --frozen-lockfile
+
+    - name: Create .env from the example
+      shell: bash
+      run: cp .env.example .env
