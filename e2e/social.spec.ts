@@ -25,17 +25,16 @@ test.describe('フォローと通知', () => {
     const target = await newLoggedInUser(browser, 'Target')
 
     await follower.page.goto(`/profile/${target.user.username}`)
-    // 右カラムのおすすめユーザーにも「フォロー」があるので、先に出てくるプロフィールのボタンを押す
-    // 押すたびに、ボタンが切り替わる（通信が終わる）のを待ってから次を押す
-    await follower.page.getByRole('button', { name: 'フォロー', exact: true }).first().click()
-    await follower.page.getByRole('button', { name: 'フォロー解除', exact: true }).click()
-    await expect(
-      follower.page.getByRole('button', { name: 'フォロー解除', exact: true }),
-    ).toBeHidden()
-    await follower.page.getByRole('button', { name: 'フォロー', exact: true }).first().click()
-    await expect(
-      follower.page.getByRole('button', { name: 'フォロー解除', exact: true }),
-    ).toBeVisible()
+    // 右カラム（aside）のおすすめユーザーにも「フォロー」があるので、プロフィールのボタンだけを見る。
+    // 通信中はボタンの名前が消えてスピナーになるので、押すたびに、次の名前のボタンが出るのを待ってから押す
+    const profileButton = (name: string) =>
+      follower.page
+        .getByRole('button', { name, exact: true })
+        .and(follower.page.locator(':not(aside *)'))
+    await profileButton('フォロー').click()
+    await profileButton('フォロー解除').click()
+    await profileButton('フォロー').click()
+    await expect(profileButton('フォロー解除')).toBeVisible()
 
     await target.page.goto('/')
     const notificationsLink = target.page.locator('a[href="/notifications"]')
@@ -134,8 +133,11 @@ test.describe('フォローと通知', () => {
     await viewer.page.getByRole('button', { name: 'おすすめ', exact: true }).click()
     await viewer.page.getByRole('link', { name: `@${alice.user.username}`, exact: true }).click()
     await expect(viewer.page).toHaveURL(new RegExp(`/profile/${alice.user.username}$`, 'u'))
-    // 右カラムのおすすめユーザーにも「フォロー」があるので、先に出てくるプロフィールのボタンを押す
-    await viewer.page.getByRole('button', { name: 'フォロー', exact: true }).first().click()
+    // 右カラム（aside）のおすすめユーザーにも「フォロー」があるので、プロフィールのボタンだけを見る
+    await viewer.page
+      .getByRole('button', { name: 'フォロー', exact: true })
+      .and(viewer.page.locator(':not(aside *)'))
+      .click()
     await expect(
       viewer.page.getByRole('button', { name: 'フォロー解除', exact: true }),
     ).toBeVisible()

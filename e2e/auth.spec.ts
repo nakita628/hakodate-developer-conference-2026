@@ -203,21 +203,23 @@ test.describe('認証（サインアップ / ログイン / ログアウト）',
     request,
   }) => {
     const user = await signUp(request)
-    const headers = { 'CF-Connecting-IP': makeTestIp() }
-    const sprayed = `spray${Date.now().toString(36)}`
-    await Promise.all(
-      Array.from({ length: 100 }, () =>
+    // 上限は時計の 60 秒の区切りごとに数え直すので、100 回の途中で区切りをまたぐと上限に届かない。
+    // そのときは、新しい IP アドレスでやり直す（続けて 2 回またぐことはない）。
+    await expect(async () => {
+      const headers = { 'CF-Connecting-IP': makeTestIp() }
+      const sprayed = `spray${Date.now().toString(36)}`
+      const spray = () =>
         request.post('/api/auth/login', {
           headers,
           data: { username: sprayed, password: 'wrong-password' },
-        }),
-      ),
-    )
-    const limited = await request.post('/api/auth/login', {
-      headers,
-      data: { username: user.username, password: user.password },
-    })
-    expect(limited.status()).toBe(429)
+        })
+      await Promise.all(Array.from({ length: 100 }, spray))
+      const limited = await request.post('/api/auth/login', {
+        headers,
+        data: { username: user.username, password: user.password },
+      })
+      expect(limited.status()).toBe(429)
+    }).toPass({ timeout: 60_000 })
     // 別の IP アドレスからなら、同じアカウントでログインできる
     const other = await request.post('/api/auth/login', {
       headers: { 'CF-Connecting-IP': makeTestIp() },

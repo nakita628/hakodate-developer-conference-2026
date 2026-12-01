@@ -1,0 +1,26 @@
+name: Setup
+description: pnpm と Node.js を入れ、依存をロックファイルどおりにインストールする
+
+runs:
+  using: composite
+  steps:
+    - name: Point the pnpm store at the runner
+      shell: bash
+      run: echo "pnpm_config_store_dir=$RUNNER_TEMP/pnpm-store" >> "$GITHUB_ENV"
+
+    - name: Install pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - name: Install Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 24
+        cache: pnpm
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Create .env from the example
+      shell: bash
+      run: cp .env.example .env

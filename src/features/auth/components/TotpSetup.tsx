@@ -120,6 +120,7 @@ export function TotpSetup({ secret, uri }: { secret: string; uri: string }) {
               .writeText(secret)
               .then(() => {
                 setCopied(true)
+                return undefined
               })
               .catch(() => undefined)
           }}
