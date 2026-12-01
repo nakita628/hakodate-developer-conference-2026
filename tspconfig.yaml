@@ -5,3 +5,5 @@ emit: []
 linter:
   extends:
     - 'typespeclint/recommended'
+    # @typespec/http 自身の lint ルール
+    - '@typespec/http/all'
