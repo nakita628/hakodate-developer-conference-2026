@@ -1,0 +1,16 @@
+node_modules
+dist
+.wrangler
+.cloudflare
+.tanstack
+test-results
+playwright-report
+.env
+.env.production
+.dev.vars
+*.local
+.DS_Store
+blob-report
+cloudflare-env.d.ts
+drizzle
+src/routeTree.gen.ts

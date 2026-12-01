@@ -1,0 +1,37 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "exactOptionalPropertyTypes": true,
+    // 型チェックを強める（vp lint の typeCheck で効く）。
+    // - noUncheckedIndexedAccess: 配列やレコードの添字アクセスを `T | undefined` にし、無い要素の読み落としを防ぐ
+    // - noFallthroughCasesInSwitch: switch の case の break / return 忘れを止める
+    // - noImplicitOverride: 親クラスのメソッドを上書きするときに `override` を書かせる
+    // - noUnusedParameters: 使わない引数を残さない（使わないと示すなら `_` で始める）
+    // - noUncheckedSideEffectImports: 値を受け取らない import（CSS など）も、ファイルが無ければエラーにする
+    // - allowUnreachableCode / allowUnusedLabels: 到達しないコードと使わないラベルをエラーにする
+    "noUncheckedIndexedAccess": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noUnusedParameters": true,
+    "noUncheckedSideEffectImports": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "noEmit": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": ["vite-plus/client"],
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  // `.cloudflare/types/index.d.ts` は Vite プラグインが dev / build / check の実行時に
+  // cloudflare.config.ts から生成する Env とランタイムの型。ドット始まりのディレクトリは既定の
+  // include から漏れるので明示する。
+  "include": ["**/*", ".cloudflare/types/**/*"]
+}

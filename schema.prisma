@@ -1,0 +1,209 @@
+datasource db {
+  provider = "sqlite"
+}
+
+generator Hekireki-ER {
+  provider = "hekireki-er"
+  outputs  = ["ER.png", "ER.md", "ER.dbml"]
+}
+
+generator Hekireki-Drizzle {
+  provider = "hekireki-drizzle"
+  output   = "src/db/schema.ts"
+}
+
+model User {
+  /// ユーザー ID
+  id         String   @id @default(cuid(2))
+  /// ユーザー名（登録したときの表記のまま表示する）
+  username    String
+  /// ユーザー名を小文字にしたもの。大文字・小文字を区別しない一意性と検索に使う（alice がいれば Alice は登録できない）
+  usernameKey String   @unique
+  /// 表示名
+  fullName   String
+  /// メールアドレス
+  email      String   @unique
+  /// ハッシュ化したパスワード
+  password   String
+  /// プロフィール画像のキー（未設定なら null）
+  profileImg String?
+  /// カバー画像のキー（未設定なら null）
+  coverImg   String?
+  /// 自己紹介
+  bio        String   @default("")
+  /// 外部リンク URL
+  link       String   @default("")
+  /// 2 段階認証（TOTP）の秘密の値。TOTP_ENCRYPTION_KEY で暗号化したもの（AES-GCM）。設定を始める前は null
+  totpSecret      String?
+  /// 2 段階認証を有効にした日時。設定の途中（コードを確かめる前）は null
+  totpEnabledAt   DateTime?
+  /// 最後に受け付けた 6 桁のコードの番号（30 秒ごとの区切り）。同じコードを 2 回使えないようにする
+  totpLastCounter Int?
+  /// 6 桁のコードを続けて間違えた回数。合えば 0 に戻す。上限に達したら 0 に戻して totpLockedUntil を入れる
+  totpFailedCount Int       @default(0)
+  /// 6 桁のコードを受け付けない期限（コードを続けて間違えたとき）。リカバリーコードは受け付ける
+  totpLockedUntil DateTime?
+  /// 作成日時
+  createdAt  DateTime @default(now())
+  /// 更新日時
+  updatedAt  DateTime @updatedAt
+
+  /// このユーザーの投稿
+  posts             Post[]
+  /// このユーザーのリポスト
+  reposts           Repost[]
+  /// このユーザーがフォローしている関係（このユーザーがフォローする側）
+  following         Follow[]       @relation("Following")
+  /// このユーザーをフォローしている関係（このユーザーがフォローされる側）
+  followers         Follow[]       @relation("Followers")
+  /// このユーザーが発生させた通知
+  notificationsFrom Notification[] @relation("NotificationFrom")
+  /// このユーザー宛ての通知
+  notificationsTo   Notification[] @relation("NotificationTo")
+  /// このユーザーがログインした端末（リフレッシュトークンの系列）
+  refreshTokens     RefreshToken[]
+  /// 2 段階認証のリカバリーコード
+  recoveryCodes     RecoveryCode[]
+
+  @@map("users")
+}
+
+/// 2 段階認証のリカバリーコード。認証アプリを使えないときに 1 回ずつ使える。使っても行は消さずに記録として残す
+model RecoveryCode {
+  /// リカバリーコード ID
+  id        String    @id @default(cuid(2))
+  /// ユーザー ID
+  userId    String
+  /// コードの SHA-256（16 進）。コードそのものは保存しない
+  codeHash  String    @unique
+  /// 作った日時
+  createdAt DateTime  @default(now())
+  /// 使った日時（まだ使っていなければ null）
+  usedAt    DateTime?
+  /// ユーザー
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("recovery_codes")
+}
+
+/// ログインした端末ごとのリフレッシュトークンの系列。1 端末 1 行で、取り消しても行は消さずに記録として残す
+model RefreshToken {
+  /// 系列 ID（ログインした端末ごと。リフレッシュトークンの fam クレーム）
+  id                String    @id @default(cuid(2))
+  /// ユーザー ID
+  userId            String
+  /// 今有効なリフレッシュトークンの ID（jti）。リフレッシュのたびに新しくする
+  currentJti        String
+  /// 1 つ前のリフレッシュトークンの ID。同時に届いたリクエストのために、入れ替えから少しの間だけ許す
+  previousJti       String?
+  /// 最後に jti を入れ替えた日時
+  rotatedAt         DateTime?
+  /// ログインした日時
+  createdAt         DateTime  @default(now())
+  /// 最後にリフレッシュした日時
+  lastUsedAt        DateTime
+  /// 有効期限（最後のリフレッシュから 30 日）
+  expiresAt         DateTime
+  /// ログインからの有効期限の上限（90 日）
+  absoluteExpiresAt DateTime
+  /// 取り消した日時（有効なら null）
+  revokedAt         DateTime?
+  /// 取り消した理由（logout / logout_all / remote_logout / password_change / device_limit / reuse_detected）
+  revokedReason     String?
+  /// 最後に使った IP アドレス
+  ip                String?
+  /// 最後に使ったブラウザ（User-Agent）
+  userAgent         String?
+  /// ユーザー
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("refresh_tokens")
+}
+
+model Post {
+  /// 投稿 ID
+  id        String   @id @default(cuid(2))
+  /// 本文
+  text      String?
+  /// 画像のキー
+  img       String?
+  /// 投稿者 ID
+  authorId  String
+  /// 作成日時
+  createdAt DateTime @default(now())
+  /// 更新日時
+  updatedAt DateTime @updatedAt
+  /// 投稿者
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  /// リポスト
+  reposts   Repost[]
+
+  @@index([createdAt])
+  @@index([authorId, createdAt])
+  @@map("posts")
+}
+
+model Follow {
+  /// フォローする側
+  followerId  String
+  /// フォローされる側
+  followingId String
+  /// 作成日時
+  createdAt   DateTime @default(now())
+  /// フォローする側
+  follower    User     @relation("Following", fields: [followerId], references: [id], onDelete: Cascade)
+  /// フォローされる側
+  following   User     @relation("Followers", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, followingId])
+  @@index([followingId])
+  @@map("follows")
+}
+
+model Repost {
+  /// ユーザー ID
+  userId    String
+  /// 投稿 ID
+  postId    String
+  /// 作成日時
+  createdAt DateTime @default(now())
+  /// ユーザー
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 投稿
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([userId, postId])
+  @@index([postId])
+  @@map("reposts")
+}
+
+model Notification {
+  /// 通知 ID
+  id        String   @id @default(cuid(2))
+  /// 種類
+  type      NotificationType
+  /// 既読フラグ
+  read      Boolean  @default(false)
+  /// 通知を発生させたユーザーの ID
+  fromId    String
+  /// 通知先ユーザーの ID
+  toId      String
+  /// 作成日時
+  createdAt DateTime @default(now())
+  /// 通知を発生させたユーザー
+  from      User     @relation("NotificationFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  /// 通知先ユーザー
+  to        User     @relation("NotificationTo", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@unique([fromId, toId, type])
+  @@index([toId, createdAt])
+  @@map("notifications")
+}
+
+/// 通知の種類
+enum NotificationType {
+  /// 新しくフォローされた
+  follow
+}

@@ -1,0 +1,11 @@
+# 静的ファイル（index.html と JS / CSS）に付けるヘッダー。/api/* の応答には効かない（src/api/index.ts の secureHeaders が付ける）。
+# style-src の 'unsafe-inline' は、トーストと絵文字ピッカーが実行時に <style> を差し込むため。
+# img-src の https: は、リンクプレビューの画像と絵文字の画像をほかのサイトから読むため。
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=63072000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Cross-Origin-Opener-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

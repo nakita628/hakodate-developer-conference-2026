@@ -1,0 +1,14 @@
+allowBuilds:
+  # prisma is only used to run the hekireki generators; no engines needed.
+  '@prisma/engines': false
+  esbuild: true
+  msgpackr-extract: false
+  prisma: false
+  sharp: true
+  workerd: true
+
+minimumReleaseAge: 0
+
+# storeDir on native fs avoids virtiofs ESTALE (-116); childConcurrency serializes builds against OOM.
+storeDir: /home/node/.pnpm-store-native
+childConcurrency: 1

@@ -1,0 +1,7 @@
+# lint 専用。コード生成は hono-takibi の仕事で、hono-takibi はコンパイラの compile() API を
+# 直接呼ぶため、このファイルは読まない。
+emit: []
+
+linter:
+  extends:
+    - 'typespeclint/recommended'

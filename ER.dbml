@@ -1,0 +1,111 @@
+Enum NotificationType {
+  follow
+}
+
+Table users {
+  id String [pk, note: 'ユーザー ID']
+  username String [not null, note: 'ユーザー名（登録したときの表記のまま表示する）']
+  usernameKey String [unique, not null, note: 'ユーザー名を小文字にしたもの。大文字・小文字を区別しない一意性と検索に使う（alice がいれば Alice は登録できない）']
+  fullName String [not null, note: '表示名']
+  email String [unique, not null, note: 'メールアドレス']
+  password String [not null, note: 'ハッシュ化したパスワード']
+  profileImg String [note: 'プロフィール画像のキー（未設定なら null）']
+  coverImg String [note: 'カバー画像のキー（未設定なら null）']
+  bio String [default: '', not null, note: '自己紹介']
+  link String [default: '', not null, note: '外部リンク URL']
+  totpSecret String [note: '2 段階認証（TOTP）の秘密の値。TOTP_ENCRYPTION_KEY で暗号化したもの（AES-GCM）。設定を始める前は null']
+  totpEnabledAt DateTime [note: '2 段階認証を有効にした日時。設定の途中（コードを確かめる前）は null']
+  totpLastCounter Int [note: '最後に受け付けた 6 桁のコードの番号（30 秒ごとの区切り）。同じコードを 2 回使えないようにする']
+  totpFailedCount Int [default: 0, not null, note: '6 桁のコードを続けて間違えた回数。合えば 0 に戻す。上限に達したら 0 に戻して totpLockedUntil を入れる']
+  totpLockedUntil DateTime [note: '6 桁のコードを受け付けない期限（コードを続けて間違えたとき）。リカバリーコードは受け付ける']
+  createdAt DateTime [default: `now()`, not null, note: '作成日時']
+  updatedAt DateTime [not null, note: '更新日時']
+}
+
+Table recovery_codes {
+  id String [pk, note: 'リカバリーコード ID']
+  userId String [not null, note: 'ユーザー ID']
+  codeHash String [unique, not null, note: 'コードの SHA-256（16 進）。コードそのものは保存しない']
+  createdAt DateTime [default: `now()`, not null, note: '作った日時']
+  usedAt DateTime [note: '使った日時（まだ使っていなければ null）']
+
+  Note: '2 段階認証のリカバリーコード。認証アプリを使えないときに 1 回ずつ使える。使っても行は消さずに記録として残す'
+}
+
+Table refresh_tokens {
+  id String [pk, note: '系列 ID（ログインした端末ごと。リフレッシュトークンの fam クレーム）']
+  userId String [not null, note: 'ユーザー ID']
+  currentJti String [not null, note: '今有効なリフレッシュトークンの ID（jti）。リフレッシュのたびに新しくする']
+  previousJti String [note: '1 つ前のリフレッシュトークンの ID。同時に届いたリクエストのために、入れ替えから少しの間だけ許す']
+  rotatedAt DateTime [note: '最後に jti を入れ替えた日時']
+  createdAt DateTime [default: `now()`, not null, note: 'ログインした日時']
+  lastUsedAt DateTime [not null, note: '最後にリフレッシュした日時']
+  expiresAt DateTime [not null, note: '有効期限（最後のリフレッシュから 30 日）']
+  absoluteExpiresAt DateTime [not null, note: 'ログインからの有効期限の上限（90 日）']
+  revokedAt DateTime [note: '取り消した日時（有効なら null）']
+  revokedReason String [note: '取り消した理由（logout / logout_all / remote_logout / password_change / device_limit / reuse_detected）']
+  ip String [note: '最後に使った IP アドレス']
+  userAgent String [note: '最後に使ったブラウザ（User-Agent）']
+
+  Note: 'ログインした端末ごとのリフレッシュトークンの系列。1 端末 1 行で、取り消しても行は消さずに記録として残す'
+}
+
+Table posts {
+  id String [pk, note: '投稿 ID']
+  text String [note: '本文']
+  img String [note: '画像のキー']
+  authorId String [not null, note: '投稿者 ID']
+  createdAt DateTime [default: `now()`, not null, note: '作成日時']
+  updatedAt DateTime [not null, note: '更新日時']
+}
+
+Table follows {
+  followerId String [not null, note: 'フォローする側']
+  followingId String [not null, note: 'フォローされる側']
+  createdAt DateTime [default: `now()`, not null, note: '作成日時']
+
+  indexes {
+    (followerId, followingId) [pk]
+  }
+}
+
+Table reposts {
+  userId String [not null, note: 'ユーザー ID']
+  postId String [not null, note: '投稿 ID']
+  createdAt DateTime [default: `now()`, not null, note: '作成日時']
+
+  indexes {
+    (userId, postId) [pk]
+  }
+}
+
+Table notifications {
+  id String [pk, note: '通知 ID']
+  type NotificationType [not null, note: '種類']
+  read Boolean [default: false, not null, note: '既読フラグ']
+  fromId String [not null, note: '通知を発生させたユーザーの ID']
+  toId String [not null, note: '通知先ユーザーの ID']
+  createdAt DateTime [default: `now()`, not null, note: '作成日時']
+
+  indexes {
+    (fromId, toId, type) [unique]
+  }
+}
+
+Ref recovery_codes_userId_fk: recovery_codes.userId > users.id [delete: cascade]
+
+Ref refresh_tokens_userId_fk: refresh_tokens.userId > users.id [delete: cascade]
+
+Ref posts_authorId_fk: posts.authorId > users.id [delete: cascade]
+
+Ref follows_followerId_fk: follows.followerId > users.id [delete: cascade]
+
+Ref follows_followingId_fk: follows.followingId > users.id [delete: cascade]
+
+Ref reposts_userId_fk: reposts.userId > users.id [delete: cascade]
+
+Ref reposts_postId_fk: reposts.postId > posts.id [delete: cascade]
+
+Ref notifications_fromId_fk: notifications.fromId > users.id [delete: cascade]
+
+Ref notifications_toId_fk: notifications.toId > users.id [delete: cascade]
