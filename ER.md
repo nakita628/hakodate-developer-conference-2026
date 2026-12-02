@@ -7,8 +7,11 @@ erDiagram
     users ||--o{ follows : "(id) - (followingId)"
     users ||--o{ reposts : "(id) - (userId)"
     posts ||--o{ reposts : "(id) - (postId)"
+    posts ||--o{ mentions : "(id) - (postId)"
+    users ||--o{ mentions : "(id) - (userId)"
     users ||--o{ notifications : "(id) - (fromId)"
     users ||--o{ notifications : "(id) - (toId)"
+    posts |o--o{ notifications : "(id) - (postId)"
     users {
         string id PK "ユーザー ID"
         string username "ユーザー名（登録したときの表記のまま表示する）"
@@ -68,12 +71,18 @@ erDiagram
         string postId PK, FK "投稿 ID"
         datetime createdAt "作成日時"
     }
+    mentions {
+        string postId PK, FK "投稿 ID"
+        string userId PK, FK "メンションされたユーザーの ID"
+        datetime createdAt "作成日時"
+    }
     notifications {
         string id PK "通知 ID"
         notificationtype type UK "種類"
         boolean read "既読フラグ"
         string fromId FK, UK "通知を発生させたユーザーの ID"
         string toId FK, UK "通知先ユーザーの ID"
+        string postId FK, UK "通知のもとになった投稿の ID（mention のときだけ。follow では null）"
         datetime createdAt "作成日時"
     }
 ```

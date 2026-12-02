@@ -247,4 +247,170 @@ test.describe('フォローと通知', () => {
 
     await target.context.close()
   })
+
+  // 守るもの: メンションの補完（`@` に続けて打つと候補が出て、Enter で `@ユーザー名 ` に置き換わる）、
+  // 実在するユーザーへのメンションだけがプロフィールへのリンクになること、メンションされた人にだけ
+  // 通知が届くこと（自分へのメンションでは届かない）、投稿を消すと通知も消えること（外部キーのカスケード）。
+  test('@ で候補から選んでメンションすると、リンクになり、相手に通知が届く', async ({
+    browser,
+  }) => {
+    const author = await newLoggedInUser(browser, 'Author')
+    const target = await newLoggedInUser(browser, 'Mentioned')
+    const run = Date.now().toString(36)
+
+    await author.page.goto('/')
+    const textarea = author.page.getByLabel('ポストの本文')
+    // 大文字で打っても、小文字のユーザー名が候補に出る（大文字・小文字を区別しない）
+    await textarea.pressSequentially(`@${target.user.username.toUpperCase()}`)
+    const option = author.page.getByRole('option', { name: `@${target.user.username}` })
+    await expect(option).toHaveAttribute('aria-selected', 'true')
+    await textarea.press('Enter')
+    await expect(textarea).toHaveValue(`@${target.user.username} `)
+    await expect(author.page.getByRole('listbox', { name: 'メンションの候補' })).toBeHidden()
+    const rest = `と @nobody_${run} と @${author.user.username} へ ${run}`
+    await textarea.pressSequentially(rest)
+    // 存在しないユーザー名では候補が出ないので、Escape を押さなくてもそのまま送れる
+    await author.page.getByRole('button', { name: 'ポストする' }).click()
+    await expect(author.page.getByText('ポストしました', { exact: true })).toBeVisible()
+
+    const post = author.page.getByRole('article').filter({ hasText: run })
+    await expect(
+      post.getByRole('link', { name: `@${target.user.username}`, exact: true }),
+    ).toHaveAttribute('href', `/profile/${target.user.username}`)
+    await expect(post.getByRole('link', { name: `@nobody_${run}` })).toHaveCount(0)
+
+    // 相手には 1 件届き、本文が添えられる。自分へのメンションでは通知は作られない
+    await target.page.goto('/notifications')
+    const notification = target.page.getByRole('listitem').filter({ hasText: run })
+    await expect(notification.getByText('さんにメンションされました')).toBeVisible()
+    await expect(notification.getByText(`@${author.user.username}`, { exact: true })).toBeVisible()
+    const own = await author.context.request.get('/api/notifications')
+    expect(await own.json()).toMatchObject({ items: [], unreadCount: 0 })
+
+    // 投稿を消すと、メンションの通知も消える
+    const posts = await author.context.request.get(`/api/posts?author=${author.user.username}`)
+    const page: unknown = await posts.json()
+    const postId = String(
+      Reflect.get(Object(Reflect.get(Object(Reflect.get(Object(page), 'items')), 0)), 'id'),
+    )
+    const removed = await author.context.request.delete(`/api/posts/${postId}`)
+    expect(removed.status(), await removed.text()).toBe(204)
+    const after = await target.context.request.get('/api/notifications')
+    expect(await after.json()).toMatchObject({ items: [], unreadCount: 0 })
+
+    for (const { context } of [author, target]) {
+      await context.close()
+    }
+  })
+
+  // 守るもの: 補完の検索語の検証（英数字とアンダースコア 15 文字以内）と、`_` を「任意の 1 文字」として
+  // 扱わないこと（LIKE ではなく範囲で探している）。
+  test('ユーザー名の補完は先頭の一致だけを返し、形の違う検索語は 422 になる', async ({
+    request,
+  }) => {
+    const user = await signUp(request)
+    const hit = await request.get(`/api/users?q=${user.username.slice(0, -1)}`)
+    expect(hit.status(), await hit.text()).toBe(200)
+    expect(await hit.json()).toContainEqual({
+      id: expect.any(String),
+      username: user.username,
+      fullName: user.fullName,
+      profileImg: null,
+    })
+    const wildcard = await request.get(`/api/users?q=${'_'.repeat(user.username.length)}`)
+    expect(await wildcard.json()).toStrictEqual([])
+    for (const q of ['', 'a b', 'a'.repeat(16), '%']) {
+      const res = await request.get(`/api/users?q=${encodeURIComponent(q)}`)
+      expect(res.status(), q).toBe(422)
+    }
+  })
+
+  // 守るもの: フォロワー / フォロー中の一覧。プロフィールの人数から開け、フォローした日時の新しい順に並び、
+  // 末尾までスクロールすると続き（21 人目）が読める。一覧からフォローすると、ボタンと「フォロー中」の一覧に反映される。
+  test('フォロワーの一覧を無限スクロールで最後まで読め、一覧からフォローし返せる', async ({
+    browser,
+  }) => {
+    const target = await newLoggedInUser(browser, 'Target')
+    const followers = await browser.newContext()
+    const names = Array.from({ length: 21 }, (_, index) => `Follower ${index}`)
+    for (const name of names) {
+      // signUp のたびに followers.request の Cookie がそのユーザーのものに入れ替わる
+      await signUp(followers.request, name)
+      const res = await followers.request.put(`/api/users/${target.user.username}/follow`)
+      expect(res.status(), await res.text()).toBe(200)
+    }
+
+    await target.page.goto(`/profile/${target.user.username}`)
+    await target.page.getByRole('link', { name: '21 フォロワー' }).click()
+    await expect(target.page).toHaveURL(
+      new RegExp(`/profile/${target.user.username}/followers$`, 'u'),
+    )
+    // 右カラム（aside）のおすすめユーザーにも同じ人が出るので、一覧の行だけを見る
+    const rows = target.page
+      .getByRole('listitem')
+      .filter({ hasText: /Follower \d+/u })
+      .and(target.page.locator(':not(aside *)'))
+    await expect(rows.first()).toContainText('Follower 20')
+    await expect(rows).toHaveCount(20)
+    await rows.last().scrollIntoViewIfNeeded()
+    await expect(rows).toHaveCount(21)
+    await expect(rows.last()).toContainText('Follower 0')
+
+    await rows.first().getByRole('button', { name: 'フォロー', exact: true }).click()
+    await expect(
+      rows.first().getByRole('button', { name: 'フォロー解除', exact: true }),
+    ).toBeVisible()
+    await target.page.getByRole('link', { name: 'フォロー中', exact: true }).click()
+    await expect(target.page).toHaveURL(
+      new RegExp(`/profile/${target.user.username}/following$`, 'u'),
+    )
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('Follower 20')
+
+    for (const context of [target.context, followers]) {
+      await context.close()
+    }
+  })
+
+  // 守るもの: 一覧のページ送り（カーソル）。1 件ずつ読んでも重複も抜けもなく、自分以外のユーザーの一覧では
+  // isFollowing が「閲覧者がその人をフォローしているか」になる。存在しないユーザーの一覧は 404。
+  test('フォロー中の一覧はカーソルで続きを読め、存在しないユーザーでは 404 になる', async ({
+    browser,
+  }) => {
+    const viewer = await newLoggedInUser(browser, 'Viewer')
+    const alice = await newLoggedInUser(browser, 'Alice')
+    const bob = await newLoggedInUser(browser, 'Bob')
+    for (const who of [alice.user, bob.user]) {
+      const res = await viewer.context.request.put(`/api/users/${who.username}/follow`)
+      expect(res.status(), await res.text()).toBe(200)
+    }
+    // bob から見た viewer のフォロー中: 新しい順に bob（自分）→ alice。bob は alice をフォローしていない
+    const path = `/api/users/${viewer.user.username}/following`
+    const first = await bob.context.request.get(`${path}?rows=1`)
+    expect(first.status(), await first.text()).toBe(200)
+    const firstPage: unknown = await first.json()
+    expect(firstPage).toMatchObject({
+      items: [{ username: bob.user.username, isFollowing: false }],
+    })
+    const cursor = String(Reflect.get(Object(firstPage), 'nextCursor'))
+    const second = await bob.context.request.get(
+      `${path}?rows=1&cursor=${encodeURIComponent(cursor)}`,
+    )
+    expect(await second.json()).toMatchObject({
+      items: [{ username: alice.user.username, isFollowing: false, followersCount: 1 }],
+    })
+    const followers = await viewer.context.request.get(
+      `/api/users/${alice.user.username}/followers`,
+    )
+    expect(await followers.json()).toMatchObject({
+      items: [{ username: viewer.user.username }],
+      nextCursor: null,
+    })
+    const missing = await viewer.context.request.get('/api/users/nobody_here/followers')
+    expect(missing.status()).toBe(404)
+
+    for (const { context } of [viewer, alice, bob]) {
+      await context.close()
+    }
+  })
 })

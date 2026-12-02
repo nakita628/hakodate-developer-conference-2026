@@ -1,9 +1,9 @@
-import { and, count, eq, inArray, ne, notInArray, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, inArray, lt, ne, notInArray, sql } from 'drizzle-orm'
 import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { Effect } from 'effect'
 import * as z from 'zod'
 
-import { SUGGESTED_USERS_LIMIT } from '@/api/constants'
+import { SUGGESTED_USERS_LIMIT, USER_SEARCH_LIMIT } from '@/api/constants'
 import { DatabaseError, ForeignKeyConstraintError } from '@/api/errors'
 import { db } from '@/api/infra'
 import { follows, users } from '@/db'
@@ -318,6 +318,291 @@ export function readFollowingCountsByUserIds(
   })
 }
 
+const ReadFollowersInput = z
+  .object({
+    userId: z.string().meta({
+      description: 'フォロワーを一覧するユーザーの ID。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    limit: z.number().brand<'Rows'>().meta({ description: '読み込む最大行数。', example: 20 }),
+    cursor: z
+      .object({ sortAt: z.string(), id: z.string() })
+      .readonly()
+      .optional()
+      .meta({
+        description:
+          'この位置（前のページの最後の行の並び順の日時と ID）より古い行から読む。省略すると先頭から。',
+        example: { sortAt: '2026-01-15T09:30:00.000+00:00', id: 'k9x2m4p7q1r8s3t6u0v5w2y8' },
+      }),
+  })
+  .readonly()
+  .meta({
+    description: 'フォロワーの一覧を読み込む入力',
+    example: { userId: 'tz4a98xxat96iws9zmbrgj3a', limit: 20 },
+  })
+
+/**
+ * ユーザーをフォローしているユーザー（フォロワー）を、フォローした日時の新しい順に読む（1 ページ分）。
+ *
+ * follows を followingId で絞り込み、フォローしている側を users と INNER JOIN する。並び順のキー sortAt は
+ * フォローした日時（follows.createdAt）で、同じ日時のときはユーザー ID で順を決める。1 人のユーザーの一覧の中では
+ * 相手のユーザー ID は重ならない（follows の複合 PK）ので、`(sortAt, id)` がカーソルになる。
+ * 絞り込みと並び替えには `(followingId, createdAt)` のインデックスを使う。
+ *
+ * **⚠️ セキュリティ**: 戻り値はそのまま他人向けのレスポンスに出るので、password と email は select しない。
+ *
+ * ```mermaid
+ * erDiagram
+ *   users ||--o{ follows : "followerId で INNER JOIN（フォローしている側）"
+ *   users ||--o{ follows : "followingId = userId で絞り込み（フォローされている側）"
+ *   users {
+ *     string id PK "ユーザー ID"
+ *     string username "ユーザー名（登録したときの表記）"
+ *     string fullName "表示名"
+ *     string profileImg "プロフィール画像キー（未設定なら null）"
+ *     string coverImg "カバー画像キー（未設定なら null）"
+ *     string bio "自己紹介"
+ *     string link "外部リンク URL"
+ *     datetime createdAt "作成日時"
+ *   }
+ *   follows {
+ *     string followerId PK, FK "フォローする側（users.id）"
+ *     string followingId PK, FK "フォローされる側（users.id）"
+ *     datetime createdAt "作成日時"
+ *   }
+ * ```
+ *
+ * 取得の形:
+ *
+ * ```mermaid
+ * flowchart TD
+ *   F[follows WHERE followingId = userId] --> J{INNER JOIN users ON users.id = followerId}
+ *   J --> O[ORDER BY follows.createdAt DESC / cursor より古い行 / limit]
+ * ```
+ *
+ * 発行される SQL（列に別名は付かない。drizzle が select の順に sortAt へ詰め替える）:
+ *
+ * ```sql
+ * SELECT users.id, users.username, users.fullName, users.profileImg, users.coverImg, users.bio,
+ *   users.link, users.createdAt, follows.createdAt
+ * FROM follows
+ * INNER JOIN users ON users.id = follows.followerId
+ * WHERE follows.followingId = ?
+ *   AND (follows.createdAt, users.id) < (?, ?) -- cursor があるときだけ
+ * ORDER BY follows.createdAt DESC, users.id DESC
+ * LIMIT ?
+ * ```
+ *
+ * @param input.userId - フォロワーを一覧するユーザーの ID
+ * @param input.limit - 1 ページの最大件数
+ * @param input.cursor - この位置（前のページの最後の行の並び順の日時と ID）より古い行から読む。省略すると先頭から
+ * @returns users の行（id / username / fullName / profileImg / coverImg / bio / link / createdAt）に、
+ *   sortAt（並び順のキー。DB に保存されている follows.createdAt の文字列そのまま）を足した配列を返す Effect
+ * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
+ */
+export function readFollowers(input: z.infer<typeof ReadFollowersInput>) {
+  const { userId, limit, cursor } = input
+  return Effect.tryPromise({
+    try: () =>
+      db
+        .select({
+          id: users.id,
+          username: users.username,
+          fullName: users.fullName,
+          profileImg: users.profileImg,
+          coverImg: users.coverImg,
+          bio: users.bio,
+          link: users.link,
+          createdAt: users.createdAt,
+          sortAt: sql<string>`${follows.createdAt}`,
+        })
+        .from(follows)
+        .innerJoin(users, eq(users.id, follows.followerId))
+        .where(
+          and(
+            eq(follows.followingId, userId),
+            cursor !== undefined
+              ? sql`(${follows.createdAt}, ${users.id}) < (${cursor.sortAt}, ${cursor.id})`
+              : undefined,
+          ),
+        )
+        .orderBy(desc(follows.createdAt), desc(users.id))
+        .limit(limit)
+        .all(),
+    catch: (cause) => new DatabaseError({ cause }),
+  })
+}
+
+const ReadFollowingInput = z
+  .object({
+    userId: z.string().meta({
+      description: 'フォロー中を一覧するユーザーの ID。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    limit: z.number().brand<'Rows'>().meta({ description: '読み込む最大行数。', example: 20 }),
+    cursor: z
+      .object({ sortAt: z.string(), id: z.string() })
+      .readonly()
+      .optional()
+      .meta({
+        description:
+          'この位置（前のページの最後の行の並び順の日時と ID）より古い行から読む。省略すると先頭から。',
+        example: { sortAt: '2026-01-15T09:30:00.000+00:00', id: 'k9x2m4p7q1r8s3t6u0v5w2y8' },
+      }),
+  })
+  .readonly()
+  .meta({
+    description: 'フォロー中の一覧を読み込む入力',
+    example: { userId: 'tz4a98xxat96iws9zmbrgj3a', limit: 20 },
+  })
+
+/**
+ * ユーザーがフォローしているユーザー（フォロー中）を、フォローした日時の新しい順に読む（1 ページ分）。
+ *
+ * follows を followerId で絞り込み、フォローされている側を users と INNER JOIN する。並び順のキー sortAt は
+ * フォローした日時（follows.createdAt）で、同じ日時のときはユーザー ID で順を決める。1 人のユーザーの一覧の中では
+ * 相手のユーザー ID は重ならない（follows の複合 PK）ので、`(sortAt, id)` がカーソルになる。
+ * 絞り込みと並び替えには `(followerId, createdAt)` のインデックスを使う。
+ *
+ * **⚠️ セキュリティ**: 戻り値はそのまま他人向けのレスポンスに出るので、password と email は select しない。
+ *
+ * ```mermaid
+ * erDiagram
+ *   users ||--o{ follows : "followingId で INNER JOIN（フォローされている側）"
+ *   users ||--o{ follows : "followerId = userId で絞り込み（フォローしている側）"
+ *   users {
+ *     string id PK "ユーザー ID"
+ *     string username "ユーザー名（登録したときの表記）"
+ *     string fullName "表示名"
+ *     string profileImg "プロフィール画像キー（未設定なら null）"
+ *     string coverImg "カバー画像キー（未設定なら null）"
+ *     string bio "自己紹介"
+ *     string link "外部リンク URL"
+ *     datetime createdAt "作成日時"
+ *   }
+ *   follows {
+ *     string followerId PK, FK "フォローする側（users.id）"
+ *     string followingId PK, FK "フォローされる側（users.id）"
+ *     datetime createdAt "作成日時"
+ *   }
+ * ```
+ *
+ * 取得の形:
+ *
+ * ```mermaid
+ * flowchart TD
+ *   F[follows WHERE followerId = userId] --> J{INNER JOIN users ON users.id = followingId}
+ *   J --> O[ORDER BY follows.createdAt DESC / cursor より古い行 / limit]
+ * ```
+ *
+ * 発行される SQL（列に別名は付かない。drizzle が select の順に sortAt へ詰め替える）:
+ *
+ * ```sql
+ * SELECT users.id, users.username, users.fullName, users.profileImg, users.coverImg, users.bio,
+ *   users.link, users.createdAt, follows.createdAt
+ * FROM follows
+ * INNER JOIN users ON users.id = follows.followingId
+ * WHERE follows.followerId = ?
+ *   AND (follows.createdAt, users.id) < (?, ?) -- cursor があるときだけ
+ * ORDER BY follows.createdAt DESC, users.id DESC
+ * LIMIT ?
+ * ```
+ *
+ * @param input.userId - フォロー中を一覧するユーザーの ID
+ * @param input.limit - 1 ページの最大件数
+ * @param input.cursor - この位置（前のページの最後の行の並び順の日時と ID）より古い行から読む。省略すると先頭から
+ * @returns users の行（id / username / fullName / profileImg / coverImg / bio / link / createdAt）に、
+ *   sortAt（並び順のキー。DB に保存されている follows.createdAt の文字列そのまま）を足した配列を返す Effect
+ * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
+ */
+export function readFollowing(input: z.infer<typeof ReadFollowingInput>) {
+  const { userId, limit, cursor } = input
+  return Effect.tryPromise({
+    try: () =>
+      db
+        .select({
+          id: users.id,
+          username: users.username,
+          fullName: users.fullName,
+          profileImg: users.profileImg,
+          coverImg: users.coverImg,
+          bio: users.bio,
+          link: users.link,
+          createdAt: users.createdAt,
+          sortAt: sql<string>`${follows.createdAt}`,
+        })
+        .from(follows)
+        .innerJoin(users, eq(users.id, follows.followingId))
+        .where(
+          and(
+            eq(follows.followerId, userId),
+            cursor !== undefined
+              ? sql`(${follows.createdAt}, ${users.id}) < (${cursor.sortAt}, ${cursor.id})`
+              : undefined,
+          ),
+        )
+        .orderBy(desc(follows.createdAt), desc(users.id))
+        .limit(limit)
+        .all(),
+    catch: (cause) => new DatabaseError({ cause }),
+  })
+}
+
+const ReadFollowingIdsByUserIdsInput = z
+  .object({
+    followerId: z.string().meta({
+      description: 'フォローする側のユーザー ID（閲覧者）。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    userIds: z
+      .array(z.string())
+      .readonly()
+      .meta({ description: '対象のユーザー ID の一覧。', example: ['xgse0sntpq34tdmc1qlu18dn'] }),
+  })
+  .readonly()
+  .meta({
+    description: '複数ユーザーのうちフォロー中のユーザーを読み込む入力',
+    example: { followerId: 'tz4a98xxat96iws9zmbrgj3a', userIds: ['xgse0sntpq34tdmc1qlu18dn'] },
+  })
+
+/**
+ * userIds のうち、followerId がフォローしているユーザーの ID を読む。
+ * 一覧の各ユーザーに「閲覧者がフォロー中か」を付けるのに使う（ユーザーごとに readFollowExistence を呼ばず、1 回で済ませる）。
+ * userIds は空でないこと（空なら呼び出し側で打ち切る）。
+ *
+ * ```mermaid
+ * erDiagram
+ *   follows {
+ *     string followerId PK, FK "フォローする側（users.id）"
+ *     string followingId PK, FK "フォローされる側（users.id）"
+ *     datetime createdAt "作成日時"
+ *   }
+ * ```
+ *
+ * 発行される SQL:
+ *
+ * ```sql
+ * SELECT followingId FROM follows WHERE (followerId = ? AND followingId IN (?, ...))
+ * ```
+ *
+ * @param input.followerId - フォローする側のユーザー ID（閲覧者）
+ * @param input.userIds - 対象のユーザー ID（1 ページ分。50 件まで）
+ * @returns `{ userId }`（フォロー中のユーザーの ID）の配列を返す Effect
+ * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
+ */
+export function readFollowingIdsByUserIds(input: z.infer<typeof ReadFollowingIdsByUserIdsInput>) {
+  const { followerId, userIds } = input
+  return Effect.tryPromise({
+    try: () =>
+      db
+        .select({ userId: follows.followingId })
+        .from(follows)
+        .where(and(eq(follows.followerId, followerId), inArray(follows.followingId, userIds)))
+        .all(),
+    catch: (cause) => new DatabaseError({ cause }),
+  })
+}
+
 const ReadSuggestedUsersInput = z
   .object({
     viewerId: z.string().meta({
@@ -414,6 +699,123 @@ export function readSuggestedUsers(input: z.infer<typeof ReadSuggestedUsersInput
         .limit(SUGGESTED_USERS_LIMIT)
         .all()
     },
+    catch: (cause) => new DatabaseError({ cause }),
+  })
+}
+
+const ReadUsersByUsernamePrefixInput = z
+  .object({
+    prefix: z.string().meta({
+      description: 'ユーザー名の先頭の文字（英数字とアンダースコア、1〜15 文字）。',
+      example: 'al',
+    }),
+  })
+  .readonly()
+  .meta({
+    description: 'ユーザー名の先頭が一致するユーザーを読み込む入力',
+    example: { prefix: 'al' },
+  })
+
+/**
+ * ユーザー名の先頭が prefix に一致するユーザーを、ユーザー名の順に `USER_SEARCH_LIMIT` 人まで読む。
+ * メンションの補完の候補に使う。大文字・小文字は区別しない（小文字にした usernameKey で探す）。
+ *
+ * LIKE ではなく範囲で探す。ユーザー名に使える `_` は LIKE では「任意の 1 文字」になってしまうため。
+ * usernameKey に使える文字（`0-9` `_` `a-z`）はどれも `{` より小さいので、
+ * `prefix <= usernameKey < prefix + '{'` が「prefix で始まる」と同じ意味になり、usernameKey の一意インデックスを
+ * そのまま使える。
+ *
+ * **⚠️ セキュリティ**: 戻り値はそのまま他人向けのレスポンスに出るので、password と email は select しない。
+ *
+ * ```mermaid
+ * erDiagram
+ *   users {
+ *     string id PK "ユーザー ID"
+ *     string username "ユーザー名（登録したときの表記）"
+ *     string usernameKey UK "小文字にしたユーザー名（一意・検索用）"
+ *     string fullName "表示名"
+ *     string profileImg "プロフィール画像キー（未設定なら null）"
+ *   }
+ * ```
+ *
+ * 発行される SQL:
+ *
+ * ```sql
+ * SELECT id, username, fullName, profileImg
+ * FROM users
+ * WHERE (usernameKey >= ? AND usernameKey < ?) -- 小文字にした prefix と、それに '{' を付けたもの
+ * ORDER BY usernameKey ASC
+ * LIMIT ?
+ * ```
+ *
+ * @param input.prefix - ユーザー名の先頭の文字
+ * @returns users の行（id / username / fullName / profileImg）の配列を返す Effect。一致するユーザーがいなければ空配列
+ * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
+ */
+export function readUsersByUsernamePrefix(input: z.infer<typeof ReadUsersByUsernamePrefixInput>) {
+  const key = input.prefix.toLowerCase()
+  return Effect.tryPromise({
+    try: () =>
+      db
+        .select({
+          id: users.id,
+          username: users.username,
+          fullName: users.fullName,
+          profileImg: users.profileImg,
+        })
+        .from(users)
+        .where(and(gte(users.usernameKey, key), lt(users.usernameKey, `${key}{`)))
+        .orderBy(asc(users.usernameKey))
+        .limit(USER_SEARCH_LIMIT)
+        .all(),
+    catch: (cause) => new DatabaseError({ cause }),
+  })
+}
+
+const ReadUserIdsByUsernameKeysInput = z
+  .object({
+    usernameKeys: z
+      .array(z.string())
+      .readonly()
+      .meta({
+        description: '小文字にしたユーザー名の一覧（1〜10 件）。',
+        example: ['alice', 'bob'],
+      }),
+  })
+  .readonly()
+  .meta({
+    description: 'ユーザー名からユーザー ID を読み込む入力',
+    example: { usernameKeys: ['alice', 'bob'] },
+  })
+
+/**
+ * 小文字にしたユーザー名（usernameKey）の一覧から、実在するユーザーの ID を読む。
+ * 本文に書かれたメンションのうち、実在するユーザーだけを選ぶのに使う。
+ * usernameKeys は空でないこと（空なら呼び出し側で打ち切る）。
+ *
+ * ```mermaid
+ * erDiagram
+ *   users {
+ *     string id PK "ユーザー ID"
+ *     string usernameKey UK "小文字にしたユーザー名（一意・検索用）"
+ *   }
+ * ```
+ *
+ * 発行される SQL:
+ *
+ * ```sql
+ * SELECT id FROM users WHERE usernameKey IN (?, ...)
+ * ```
+ *
+ * @param input.usernameKeys - 小文字にしたユーザー名（parseMentions の結果）
+ * @returns `{ id }` の配列を返す Effect（存在しないユーザー名のぶんは含まない）
+ * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
+ */
+export function readUserIdsByUsernameKeys(input: z.infer<typeof ReadUserIdsByUsernameKeysInput>) {
+  const { usernameKeys } = input
+  return Effect.tryPromise({
+    try: () =>
+      db.select({ id: users.id }).from(users).where(inArray(users.usernameKey, usernameKeys)).all(),
     catch: (cause) => new DatabaseError({ cause }),
   })
 }

@@ -5,7 +5,7 @@ import * as z from 'zod'
 
 import { DatabaseError, ForeignKeyConstraintError } from '@/api/errors'
 import { db } from '@/api/infra'
-import { follows, posts, reposts, users } from '@/db'
+import { follows, mentions, notifications, posts, reposts, users } from '@/db'
 
 const ReadPostsInput = z
   .object({
@@ -521,14 +521,15 @@ const ReadPostPartsInput = z
   })
 
 /**
- * 投稿の表示に要る付随データ（投稿者、リポスト数、閲覧者がリポスト済みか）をまとめて読む。
+ * 投稿の表示に要る付随データ（投稿者、リポスト数、閲覧者がリポスト済みか、メンションされたユーザー）をまとめて読む。
  *
- * 互いに独立した 3 つの SELECT を db.batch で 1 往復にまとめる（Workers のサブリクエスト数の節約にもなる）。
+ * 互いに独立した 4 つの SELECT を db.batch で 1 往復にまとめる（Workers のサブリクエスト数の節約にもなる）。
  * 結果の突き合わせは makePosts が行う。postIds / authorIds は空でないこと（空なら呼び出し側で打ち切る）。
  *
  * ```mermaid
  * erDiagram
  *   users ||--o{ reposts : "3. userId = 閲覧者 で絞り込み"
+ *   users ||--o{ mentions : "4. userId で INNER JOIN（メンションされたユーザー）"
  *   users {
  *     string id PK "ユーザー ID"
  *     string username "ユーザー名（登録したときの表記）"
@@ -541,9 +542,14 @@ const ReadPostPartsInput = z
  *     string postId PK, FK "リポストされた投稿（posts.id）"
  *     datetime createdAt "作成日時"
  *   }
+ *   mentions {
+ *     string postId PK, FK "メンションが書かれた投稿（posts.id）"
+ *     string userId PK, FK "メンションされたユーザー（users.id）"
+ *     datetime createdAt "作成日時"
+ *   }
  * ```
  *
- * 取得の形（db.batch が 3 つの読み込みを 1 往復にまとめる）:
+ * 取得の形（db.batch が 4 つの読み込みを 1 往復にまとめる）:
  *
  * ```mermaid
  * flowchart LR
@@ -551,9 +557,10 @@ const ReadPostPartsInput = z
  *   B --> Q1[users WHERE id IN authorIds]
  *   B --> Q2[reposts COUNT GROUP BY postId]
  *   B --> Q3[reposts WHERE userId = 閲覧者]
+ *   B --> Q4[mentions INNER JOIN users WHERE postId IN postIds]
  * ```
  *
- * 発行される SQL（db.batch が 1 トランザクション内で配列順に 3 文を実行する。COUNT(*) に別名は付かず、
+ * 発行される SQL（db.batch が 1 トランザクション内で配列順に 4 文を実行する。COUNT(*) に別名は付かず、
  * drizzle が count に詰め替える）:
  *
  * ```sql
@@ -563,21 +570,28 @@ const ReadPostPartsInput = z
  * SELECT postId, COUNT(*) FROM reposts WHERE postId IN (?, ...) GROUP BY postId;
  * -- 3. repostedPostIds
  * SELECT postId FROM reposts WHERE (postId IN (?, ...) AND userId = ?);
+ * -- 4. mentions
+ * SELECT mentions.postId, users.id, users.username, users.fullName, users.profileImg
+ * FROM mentions
+ * INNER JOIN users ON users.id = mentions.userId
+ * WHERE mentions.postId IN (?, ...)
+ * ORDER BY users.usernameKey;
  * ```
  *
  * @param input.postIds - 対象の投稿 ID
  * @param input.authorIds - 解決するユーザー ID（投稿者 authorId と、リポストした人 repostedById の和集合）
  * @param input.viewerId - 閲覧者のユーザー ID（リポスト済みかの判定に使う）
- * @returns `{ authors, repostCounts, repostedPostIds }` を返す Effect。authors は users の行
+ * @returns `{ authors, repostCounts, repostedPostIds, mentions }` を返す Effect。authors は users の行
  *   （id / username / fullName / profileImg）、repostCounts は `{ postId, count }`（0 件の投稿は出ない）、
- *   repostedPostIds は閲覧者がリポスト済みの `{ postId }`
+ *   repostedPostIds は閲覧者がリポスト済みの `{ postId }`、mentions は投稿ごとのメンションされたユーザー
+ *   （postId / id / username / fullName / profileImg。ユーザー名の順）
  * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
  */
 export function readPostParts(input: z.infer<typeof ReadPostPartsInput>) {
   const { postIds, authorIds, viewerId } = input
   return Effect.tryPromise({
     try: async () => {
-      const [authors, repostCounts, repostedPostIds] = await db.batch([
+      const [authors, repostCounts, repostedPostIds, postMentions] = await db.batch([
         db
           .select({
             id: users.id,
@@ -596,8 +610,20 @@ export function readPostParts(input: z.infer<typeof ReadPostPartsInput>) {
           .select({ postId: reposts.postId })
           .from(reposts)
           .where(and(inArray(reposts.postId, postIds), eq(reposts.userId, viewerId))),
+        db
+          .select({
+            postId: mentions.postId,
+            id: users.id,
+            username: users.username,
+            fullName: users.fullName,
+            profileImg: users.profileImg,
+          })
+          .from(mentions)
+          .innerJoin(users, eq(users.id, mentions.userId))
+          .where(inArray(mentions.postId, postIds))
+          .orderBy(users.usernameKey),
       ])
-      return { authors, repostCounts, repostedPostIds } as const
+      return { authors, repostCounts, repostedPostIds, mentions: postMentions } as const
     },
     catch: (cause) => new DatabaseError({ cause }),
   })
@@ -789,6 +815,116 @@ export function createPost(input: z.infer<typeof CreatePostInput>) {
   })
 }
 
+const CreateMentionsInput = z
+  .object({
+    postId: z.string().meta({
+      description: 'メンションが書かれた投稿の ID。',
+      example: 'k9x2m4p7q1r8s3t6u0v5w2y8',
+    }),
+    authorId: z.string().meta({
+      description: '投稿者のユーザー ID。通知の送り主になる。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    userIds: z
+      .array(z.string())
+      .readonly()
+      .meta({
+        description: 'メンションされたユーザーの ID の一覧（1〜10 件）。',
+        example: ['xgse0sntpq34tdmc1qlu18dn'],
+      }),
+  })
+  .readonly()
+  .meta({
+    description: 'メンションを作成する入力',
+    example: {
+      postId: 'k9x2m4p7q1r8s3t6u0v5w2y8',
+      authorId: 'tz4a98xxat96iws9zmbrgj3a',
+      userIds: ['xgse0sntpq34tdmc1qlu18dn'],
+    },
+  })
+
+/**
+ * 投稿のメンションと、メンションされた人への通知（type = mention）を、まとめて挿入する。
+ *
+ * mentions と notifications への 2 つの INSERT を db.batch で 1 往復・1 トランザクションにまとめるので、
+ * メンションだけ・通知だけが残ることはない。通知は投稿者本人（自分へのメンション）には作らない。
+ * 本人しかメンションされていなければ、発行するのは mentions への 1 文だけ。
+ * userIds は空でないこと（空なら呼び出し側で打ち切る）。10 件までなので、D1 のパラメータ上限（100 個）に収まる。
+ *
+ * ```mermaid
+ * erDiagram
+ *   posts ||--o{ mentions : "postId"
+ *   posts ||--o{ notifications : "postId（メンションされた投稿）"
+ *   mentions {
+ *     string postId PK, FK "メンションが書かれた投稿（posts.id）"
+ *     string userId PK, FK "メンションされたユーザー（users.id）"
+ *     datetime createdAt "作成日時"
+ *   }
+ *   notifications {
+ *     string id PK "通知 ID"
+ *     string type "種類（mention）"
+ *     boolean read "既読フラグ"
+ *     string fromId FK "通知を発生させたユーザー（users.id）"
+ *     string toId FK "宛先ユーザー（users.id）"
+ *     string postId FK "通知のもとになった投稿（posts.id）"
+ *     datetime createdAt "作成日時"
+ *   }
+ * ```
+ *
+ * 発行される SQL（db.batch が 1 トランザクション内で配列順に実行する。id は JS 側の $defaultFn(cuid2)、
+ * read は既定値の false（0）、createdAt は JS 側の現在時刻を `?` でバインドする）:
+ *
+ * ```sql
+ * -- 1. mentions（メンションされたユーザーごとに 1 行）
+ * INSERT INTO mentions (postId, userId, createdAt)
+ * VALUES (?, ?, ?), ...
+ * ON CONFLICT DO NOTHING;
+ * -- 2. notifications（投稿者本人を除く、メンションされたユーザーごとに 1 行。対象がいなければ発行しない）
+ * INSERT INTO notifications (id, type, read, fromId, toId, postId, createdAt)
+ * VALUES (?, ?, ?, ?, ?, ?, ?), ...
+ * ON CONFLICT DO NOTHING;
+ * ```
+ *
+ * @param input.postId - メンションが書かれた投稿の ID
+ * @param input.authorId - 投稿者のユーザー ID（通知の送り主。本人へのメンションは通知しない）
+ * @param input.userIds - メンションされたユーザーの ID（1〜10 件）
+ * @returns 何も返さない Effect（void）
+ * @throws ForeignKeyConstraintError 投稿かメンションされたユーザーが削除済みのとき（外部キー違反）
+ * @throws DatabaseError それ以外で D1 へのクエリが失敗したとき
+ */
+export function createMentions(input: z.infer<typeof CreateMentionsInput>) {
+  const { postId, authorId, userIds } = input
+  return Effect.tryPromise({
+    try: async () => {
+      const insertMentions = db
+        .insert(mentions)
+        .values(userIds.map((userId) => ({ postId, userId }) as const))
+        .onConflictDoNothing()
+      const toIds = userIds.filter((userId) => userId !== authorId)
+      if (toIds.length === 0) {
+        await db.batch([insertMentions])
+        return
+      }
+      await db.batch([
+        insertMentions,
+        db
+          .insert(notifications)
+          .values(
+            toIds.map((toId) => ({ type: 'mention', fromId: authorId, toId, postId }) as const),
+          )
+          .onConflictDoNothing(),
+      ])
+    },
+    catch: (cause) =>
+      // 外部キー違反（投稿かメンションされたユーザーが削除済み）は ForeignKeyConstraintError にする。drizzle は D1 の例外を cause に包んでいる。
+      cause instanceof Error &&
+      cause.cause instanceof Error &&
+      cause.cause.message.includes('FOREIGN KEY constraint failed')
+        ? new ForeignKeyConstraintError({ cause })
+        : new DatabaseError({ cause }),
+  })
+}
+
 const DeletePostInput = z
   .object({
     postId: z
@@ -802,11 +938,13 @@ const DeletePostInput = z
  * 投稿を ID で 1 件削除する。対象がなくてもエラーにしない。
  *
  * 本人かどうかの確認と R2 の画像の掃除は usecase の責務（先に readPostMeta で authorId と img を読んでおく）。
- * この投稿へのリポストは ON DELETE CASCADE で一緒に消える。
+ * この投稿へのリポスト・メンション・メンションの通知は ON DELETE CASCADE で一緒に消える。
  *
  * ```mermaid
  * erDiagram
  *   posts ||--o{ reposts : "ON DELETE CASCADE"
+ *   posts ||--o{ mentions : "ON DELETE CASCADE"
+ *   posts ||--o{ notifications : "ON DELETE CASCADE（メンションの通知）"
  *   posts {
  *     string id PK "投稿 ID"
  *     string text "本文（なければ null）"

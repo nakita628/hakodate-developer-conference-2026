@@ -711,6 +711,81 @@ export function useSuspenseAuthMe<
   )
 }
 
+export function getUsersQueryKey(args: InferRequestType<typeof client.users.$get>) {
+  return ['users', '/users', args] as const
+}
+
+export function getUsersQueryOptions<
+  TData = Awaited<ReturnType<typeof parseResponse<Awaited<ReturnType<typeof client.users.$get>>>>>,
+  TError = DefaultError,
+>(args: InferRequestType<typeof client.users.$get>, options?: ClientRequestOptions) {
+  return queryOptions<
+    Awaited<ReturnType<typeof parseResponse<Awaited<ReturnType<typeof client.users.$get>>>>>,
+    TError,
+    TData,
+    ReturnType<typeof getUsersQueryKey>
+  >({
+    queryKey: getUsersQueryKey(args),
+    queryFn({ signal }) {
+      return parseResponse(
+        client.users.$get(args, { ...options, init: { ...options?.init, signal } }),
+      )
+    },
+  })
+}
+
+export function useUsers<
+  TData = Awaited<ReturnType<typeof parseResponse<Awaited<ReturnType<typeof client.users.$get>>>>>,
+  TError = DefaultError,
+>(
+  args: InferRequestType<typeof client.users.$get>,
+  options?: {
+    query?: Omit<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof parseResponse<Awaited<ReturnType<typeof client.users.$get>>>>>,
+        TError,
+        TData,
+        ReturnType<typeof getUsersQueryKey>
+      >,
+      'queryKey' | 'queryFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useQuery(
+    { ...getUsersQueryOptions<TData, TError>(args, clientOptions), ...queryOptions },
+    queryClient,
+  )
+}
+
+export function useSuspenseUsers<
+  TData = Awaited<ReturnType<typeof parseResponse<Awaited<ReturnType<typeof client.users.$get>>>>>,
+  TError = DefaultError,
+>(
+  args: InferRequestType<typeof client.users.$get>,
+  options?: {
+    query?: Omit<
+      UseSuspenseQueryOptions<
+        Awaited<ReturnType<typeof parseResponse<Awaited<ReturnType<typeof client.users.$get>>>>>,
+        TError,
+        TData,
+        ReturnType<typeof getUsersQueryKey>
+      >,
+      'queryKey' | 'queryFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useSuspenseQuery(
+    { ...getUsersQueryOptions<TData, TError>(args, clientOptions), ...queryOptions },
+    queryClient,
+  )
+}
+
 export function getUsersSuggestedQueryKey() {
   return ['users', '/users/suggested'] as const
 }
@@ -896,6 +971,712 @@ export function useSuspenseUsersUsername<
   const { query: queryOptions, options: clientOptions } = options ?? {}
   return useSuspenseQuery(
     { ...getUsersUsernameQueryOptions<TData, TError>(args, clientOptions), ...queryOptions },
+    queryClient,
+  )
+}
+
+export function getUsersUsernameFollowersQueryKey(
+  args: InferRequestType<(typeof client.users)[':username']['followers']['$get']>,
+) {
+  return ['users', '/users/:username/followers', args] as const
+}
+
+export function getUsersUsernameFollowersQueryOptions<
+  TData = Awaited<
+    ReturnType<
+      typeof parseResponse<
+        Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+      >
+    >
+  >,
+  TError = DefaultError,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['followers']['$get']>,
+  options?: ClientRequestOptions,
+) {
+  return queryOptions<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+        >
+      >
+    >,
+    TError,
+    TData,
+    ReturnType<typeof getUsersUsernameFollowersQueryKey>
+  >({
+    queryKey: getUsersUsernameFollowersQueryKey(args),
+    queryFn({ signal }) {
+      return parseResponse(
+        client.users[':username'].followers.$get(args, {
+          ...options,
+          init: { ...options?.init, signal },
+        }),
+      )
+    },
+  })
+}
+
+export function useUsersUsernameFollowers<
+  TData = Awaited<
+    ReturnType<
+      typeof parseResponse<
+        Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+      >
+    >
+  >,
+  TError = DefaultError,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['followers']['$get']>,
+  options?: {
+    query?: Omit<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getUsersUsernameFollowersQueryKey>
+      >,
+      'queryKey' | 'queryFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useQuery(
+    {
+      ...getUsersUsernameFollowersQueryOptions<TData, TError>(args, clientOptions),
+      ...queryOptions,
+    },
+    queryClient,
+  )
+}
+
+export function useSuspenseUsersUsernameFollowers<
+  TData = Awaited<
+    ReturnType<
+      typeof parseResponse<
+        Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+      >
+    >
+  >,
+  TError = DefaultError,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['followers']['$get']>,
+  options?: {
+    query?: Omit<
+      UseSuspenseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getUsersUsernameFollowersQueryKey>
+      >,
+      'queryKey' | 'queryFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useSuspenseQuery(
+    {
+      ...getUsersUsernameFollowersQueryOptions<TData, TError>(args, clientOptions),
+      ...queryOptions,
+    },
+    queryClient,
+  )
+}
+
+export function getUsersUsernameFollowersInfiniteQueryKey(
+  args: InferRequestType<(typeof client.users)[':username']['followers']['$get']>,
+) {
+  return ['users', '/users/:username/followers', 'infinite', args] as const
+}
+
+export function getUsersUsernameFollowersInfiniteQueryOptions<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+        >
+      >
+    >
+  >,
+  TError = DefaultError,
+  TPageParam = unknown,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['followers']['$get']>,
+  pagination: {
+    initialPageParam: TPageParam
+    getNextPageParam: (
+      lastPage: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+          >
+        >
+      >,
+      allPages: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+          >
+        >
+      >[],
+      lastPageParam: TPageParam,
+      allPageParams: TPageParam[],
+    ) => TPageParam | undefined | null
+    getRequestArgs: (
+      args: InferRequestType<(typeof client.users)[':username']['followers']['$get']>,
+      pageParam: unknown,
+    ) => InferRequestType<(typeof client.users)[':username']['followers']['$get']>
+  },
+  options?: ClientRequestOptions,
+) {
+  return infiniteQueryOptions<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+        >
+      >
+    >,
+    TError,
+    TData,
+    ReturnType<typeof getUsersUsernameFollowersInfiniteQueryKey>,
+    TPageParam
+  >({
+    queryKey: getUsersUsernameFollowersInfiniteQueryKey(args),
+    queryFn({
+      pageParam,
+      signal,
+    }: QueryFunctionContext<
+      ReturnType<typeof getUsersUsernameFollowersInfiniteQueryKey>,
+      TPageParam
+    >) {
+      return parseResponse(
+        client.users[':username'].followers.$get(pagination.getRequestArgs(args, pageParam), {
+          ...options,
+          init: { ...options?.init, signal },
+        }),
+      )
+    },
+    initialPageParam: pagination.initialPageParam,
+    getNextPageParam: pagination.getNextPageParam,
+  })
+}
+
+export function useInfiniteUsersUsernameFollowers<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+        >
+      >
+    >
+  >,
+  TError = DefaultError,
+  TPageParam = unknown,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['followers']['$get']>,
+  pagination: {
+    initialPageParam: TPageParam
+    getNextPageParam: (
+      lastPage: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+          >
+        >
+      >,
+      allPages: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+          >
+        >
+      >[],
+      lastPageParam: TPageParam,
+      allPageParams: TPageParam[],
+    ) => TPageParam | undefined | null
+    getRequestArgs: (
+      args: InferRequestType<(typeof client.users)[':username']['followers']['$get']>,
+      pageParam: unknown,
+    ) => InferRequestType<(typeof client.users)[':username']['followers']['$get']>
+  },
+  options?: {
+    query?: Omit<
+      UseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getUsersUsernameFollowersInfiniteQueryKey>,
+        TPageParam
+      >,
+      'queryKey' | 'queryFn' | 'initialPageParam' | 'getNextPageParam'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useInfiniteQuery(
+    {
+      ...getUsersUsernameFollowersInfiniteQueryOptions<TData, TError, TPageParam>(
+        args,
+        pagination,
+        clientOptions,
+      ),
+      ...queryOptions,
+    },
+    queryClient,
+  )
+}
+
+export function useSuspenseInfiniteUsersUsernameFollowers<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+        >
+      >
+    >
+  >,
+  TError = DefaultError,
+  TPageParam = unknown,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['followers']['$get']>,
+  pagination: {
+    initialPageParam: TPageParam
+    getNextPageParam: (
+      lastPage: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+          >
+        >
+      >,
+      allPages: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+          >
+        >
+      >[],
+      lastPageParam: TPageParam,
+      allPageParams: TPageParam[],
+    ) => TPageParam | undefined | null
+    getRequestArgs: (
+      args: InferRequestType<(typeof client.users)[':username']['followers']['$get']>,
+      pageParam: unknown,
+    ) => InferRequestType<(typeof client.users)[':username']['followers']['$get']>
+  },
+  options?: {
+    query?: Omit<
+      UseSuspenseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.users)[':username']['followers']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getUsersUsernameFollowersInfiniteQueryKey>,
+        TPageParam
+      >,
+      'queryKey' | 'queryFn' | 'initialPageParam' | 'getNextPageParam'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useSuspenseInfiniteQuery(
+    {
+      ...getUsersUsernameFollowersInfiniteQueryOptions<TData, TError, TPageParam>(
+        args,
+        pagination,
+        clientOptions,
+      ),
+      ...queryOptions,
+    },
+    queryClient,
+  )
+}
+
+export function getUsersUsernameFollowingQueryKey(
+  args: InferRequestType<(typeof client.users)[':username']['following']['$get']>,
+) {
+  return ['users', '/users/:username/following', args] as const
+}
+
+export function getUsersUsernameFollowingQueryOptions<
+  TData = Awaited<
+    ReturnType<
+      typeof parseResponse<
+        Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+      >
+    >
+  >,
+  TError = DefaultError,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['following']['$get']>,
+  options?: ClientRequestOptions,
+) {
+  return queryOptions<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+        >
+      >
+    >,
+    TError,
+    TData,
+    ReturnType<typeof getUsersUsernameFollowingQueryKey>
+  >({
+    queryKey: getUsersUsernameFollowingQueryKey(args),
+    queryFn({ signal }) {
+      return parseResponse(
+        client.users[':username'].following.$get(args, {
+          ...options,
+          init: { ...options?.init, signal },
+        }),
+      )
+    },
+  })
+}
+
+export function useUsersUsernameFollowing<
+  TData = Awaited<
+    ReturnType<
+      typeof parseResponse<
+        Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+      >
+    >
+  >,
+  TError = DefaultError,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['following']['$get']>,
+  options?: {
+    query?: Omit<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getUsersUsernameFollowingQueryKey>
+      >,
+      'queryKey' | 'queryFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useQuery(
+    {
+      ...getUsersUsernameFollowingQueryOptions<TData, TError>(args, clientOptions),
+      ...queryOptions,
+    },
+    queryClient,
+  )
+}
+
+export function useSuspenseUsersUsernameFollowing<
+  TData = Awaited<
+    ReturnType<
+      typeof parseResponse<
+        Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+      >
+    >
+  >,
+  TError = DefaultError,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['following']['$get']>,
+  options?: {
+    query?: Omit<
+      UseSuspenseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getUsersUsernameFollowingQueryKey>
+      >,
+      'queryKey' | 'queryFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useSuspenseQuery(
+    {
+      ...getUsersUsernameFollowingQueryOptions<TData, TError>(args, clientOptions),
+      ...queryOptions,
+    },
+    queryClient,
+  )
+}
+
+export function getUsersUsernameFollowingInfiniteQueryKey(
+  args: InferRequestType<(typeof client.users)[':username']['following']['$get']>,
+) {
+  return ['users', '/users/:username/following', 'infinite', args] as const
+}
+
+export function getUsersUsernameFollowingInfiniteQueryOptions<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+        >
+      >
+    >
+  >,
+  TError = DefaultError,
+  TPageParam = unknown,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['following']['$get']>,
+  pagination: {
+    initialPageParam: TPageParam
+    getNextPageParam: (
+      lastPage: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+          >
+        >
+      >,
+      allPages: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+          >
+        >
+      >[],
+      lastPageParam: TPageParam,
+      allPageParams: TPageParam[],
+    ) => TPageParam | undefined | null
+    getRequestArgs: (
+      args: InferRequestType<(typeof client.users)[':username']['following']['$get']>,
+      pageParam: unknown,
+    ) => InferRequestType<(typeof client.users)[':username']['following']['$get']>
+  },
+  options?: ClientRequestOptions,
+) {
+  return infiniteQueryOptions<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+        >
+      >
+    >,
+    TError,
+    TData,
+    ReturnType<typeof getUsersUsernameFollowingInfiniteQueryKey>,
+    TPageParam
+  >({
+    queryKey: getUsersUsernameFollowingInfiniteQueryKey(args),
+    queryFn({
+      pageParam,
+      signal,
+    }: QueryFunctionContext<
+      ReturnType<typeof getUsersUsernameFollowingInfiniteQueryKey>,
+      TPageParam
+    >) {
+      return parseResponse(
+        client.users[':username'].following.$get(pagination.getRequestArgs(args, pageParam), {
+          ...options,
+          init: { ...options?.init, signal },
+        }),
+      )
+    },
+    initialPageParam: pagination.initialPageParam,
+    getNextPageParam: pagination.getNextPageParam,
+  })
+}
+
+export function useInfiniteUsersUsernameFollowing<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+        >
+      >
+    >
+  >,
+  TError = DefaultError,
+  TPageParam = unknown,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['following']['$get']>,
+  pagination: {
+    initialPageParam: TPageParam
+    getNextPageParam: (
+      lastPage: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+          >
+        >
+      >,
+      allPages: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+          >
+        >
+      >[],
+      lastPageParam: TPageParam,
+      allPageParams: TPageParam[],
+    ) => TPageParam | undefined | null
+    getRequestArgs: (
+      args: InferRequestType<(typeof client.users)[':username']['following']['$get']>,
+      pageParam: unknown,
+    ) => InferRequestType<(typeof client.users)[':username']['following']['$get']>
+  },
+  options?: {
+    query?: Omit<
+      UseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getUsersUsernameFollowingInfiniteQueryKey>,
+        TPageParam
+      >,
+      'queryKey' | 'queryFn' | 'initialPageParam' | 'getNextPageParam'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useInfiniteQuery(
+    {
+      ...getUsersUsernameFollowingInfiniteQueryOptions<TData, TError, TPageParam>(
+        args,
+        pagination,
+        clientOptions,
+      ),
+      ...queryOptions,
+    },
+    queryClient,
+  )
+}
+
+export function useSuspenseInfiniteUsersUsernameFollowing<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+        >
+      >
+    >
+  >,
+  TError = DefaultError,
+  TPageParam = unknown,
+>(
+  args: InferRequestType<(typeof client.users)[':username']['following']['$get']>,
+  pagination: {
+    initialPageParam: TPageParam
+    getNextPageParam: (
+      lastPage: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+          >
+        >
+      >,
+      allPages: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+          >
+        >
+      >[],
+      lastPageParam: TPageParam,
+      allPageParams: TPageParam[],
+    ) => TPageParam | undefined | null
+    getRequestArgs: (
+      args: InferRequestType<(typeof client.users)[':username']['following']['$get']>,
+      pageParam: unknown,
+    ) => InferRequestType<(typeof client.users)[':username']['following']['$get']>
+  },
+  options?: {
+    query?: Omit<
+      UseSuspenseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.users)[':username']['following']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getUsersUsernameFollowingInfiniteQueryKey>,
+        TPageParam
+      >,
+      'queryKey' | 'queryFn' | 'initialPageParam' | 'getNextPageParam'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useSuspenseInfiniteQuery(
+    {
+      ...getUsersUsernameFollowingInfiniteQueryOptions<TData, TError, TPageParam>(
+        args,
+        pagination,
+        clientOptions,
+      ),
+      ...queryOptions,
+    },
     queryClient,
   )
 }

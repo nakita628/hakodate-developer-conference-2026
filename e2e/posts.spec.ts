@@ -121,6 +121,32 @@ test.describe('ポスト', () => {
     await expect(page.getByRole('button', { name: 'ポストする' })).toBeEnabled()
   })
 
+  // 守るもの: メンションの上限（10 人）。サーバーの契約（main.tsp の mentionLimitRefine）と同じ数え方を
+  // フォームでも確かめ、超えたら送信ボタンを押せなくする。同じユーザーは 1 人と数え、実在しなくても数える。
+  // フォームを通さずに送っても、入口の検証が 422 で弾く（黙って 11 人目を捨てない）。
+  test('メンションが 10 人を超えると、メッセージが出て送信できず、API も 422 になる', async ({
+    page,
+  }) => {
+    await signUp(page.request)
+    await page.goto('/')
+    const ten = Array.from({ length: 10 }, (_, index) => `@nobody_${index}`).join(' ')
+    const eleven = `${ten} @nobody_10`
+    const textarea = page.getByLabel('ポストの本文')
+    await textarea.fill(eleven)
+    await expect(page.getByText('メンションは 10 人までにしてください')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'ポストする' })).toBeDisabled()
+    await textarea.fill(`${ten} @NOBODY_0`)
+    await expect(page.getByRole('button', { name: 'ポストする' })).toBeEnabled()
+
+    const rejected = await page.request.post('/api/posts', { multipart: { text: eleven } })
+    expect(rejected.status(), await rejected.text()).toBe(422)
+    expect(await rejected.json()).toMatchObject({
+      errors: [{ field: 'text', message: 'メンションは 10 人までにしてください' }],
+    })
+    const accepted = await page.request.post('/api/posts', { multipart: { text: ten } })
+    expect(accepted.status(), await accepted.text()).toBe(201)
+  })
+
   // 守るもの: キーボードでの操作。絵文字ピッカーは、開いたあと Escape で閉じられる。
   test('絵文字ピッカーは Escape で閉じる', async ({ page }) => {
     await signUp(page.request)

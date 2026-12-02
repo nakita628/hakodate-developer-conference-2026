@@ -64,11 +64,12 @@ model User {
   refreshTokens     RefreshToken[]
   /// 2 段階認証のリカバリーコード
   recoveryCodes     RecoveryCode[]
+  /// このユーザーへのメンション
+  mentions          Mention[]
 
   @@map("users")
 }
 
-/// 2 段階認証のリカバリーコード。認証アプリを使えないときに 1 回ずつ使える。使っても行は消さずに記録として残す
 model RecoveryCode {
   /// リカバリーコード ID
   id        String    @id @default(cuid(2))
@@ -87,7 +88,6 @@ model RecoveryCode {
   @@map("recovery_codes")
 }
 
-/// ログインした端末ごとのリフレッシュトークンの系列。1 端末 1 行で、取り消しても行は消さずに記録として残す
 model RefreshToken {
   /// 系列 ID（ログインした端末ごと。リフレッシュトークンの fam クレーム）
   id                String    @id @default(cuid(2))
@@ -139,6 +139,10 @@ model Post {
   author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
   /// リポスト
   reposts   Repost[]
+  /// 本文に書かれたメンション
+  mentions  Mention[]
+  /// この投稿についての通知（メンション）
+  notifications Notification[]
 
   @@index([createdAt])
   @@index([authorId, createdAt])
@@ -158,7 +162,10 @@ model Follow {
   following   User     @relation("Followers", fields: [followingId], references: [id], onDelete: Cascade)
 
   @@id([followerId, followingId])
-  @@index([followingId])
+  /// フォロー中の一覧（フォローした順のページ送り）
+  @@index([followerId, createdAt])
+  /// フォロワーの一覧（フォローされた順のページ送り）と、フォロワー数の集計
+  @@index([followingId, createdAt])
   @@map("follows")
 }
 
@@ -179,6 +186,23 @@ model Repost {
   @@map("reposts")
 }
 
+model Mention {
+  /// 投稿 ID
+  postId    String
+  /// メンションされたユーザーの ID
+  userId    String
+  /// 作成日時
+  createdAt DateTime @default(now())
+  /// 投稿
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  /// メンションされたユーザー
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([postId, userId])
+  @@index([userId])
+  @@map("mentions")
+}
+
 model Notification {
   /// 通知 ID
   id        String   @id @default(cuid(2))
@@ -190,20 +214,26 @@ model Notification {
   fromId    String
   /// 通知先ユーザーの ID
   toId      String
+  /// 通知のもとになった投稿の ID（mention のときだけ。follow では null）
+  postId    String?
   /// 作成日時
   createdAt DateTime @default(now())
   /// 通知を発生させたユーザー
   from      User     @relation("NotificationFrom", fields: [fromId], references: [id], onDelete: Cascade)
   /// 通知先ユーザー
   to        User     @relation("NotificationTo", fields: [toId], references: [id], onDelete: Cascade)
+  /// 通知のもとになった投稿（投稿を削除すると通知も消える）
+  post      Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
 
-  @@unique([fromId, toId, type])
+  /// mention は投稿ごとに 1 件。SQLite は NULL どうしを別の値として扱うので、postId が null の follow はこの制約では重複を防げない（usecase が先に確かめる）
+  @@unique([fromId, toId, type, postId])
   @@index([toId, createdAt])
   @@map("notifications")
 }
 
-/// 通知の種類
 enum NotificationType {
   /// 新しくフォローされた
   follow
+  /// 投稿でメンションされた
+  mention
 }

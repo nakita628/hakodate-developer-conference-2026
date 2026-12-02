@@ -37,6 +37,14 @@ scalar cursor extends string;
 alias passwordBytesRefine = ".refine((value) => new TextEncoder().encode(value).length <= 72, { message: 'パスワードが長すぎます（日本語などは 1 文字で 3 バイトとして数えます）' })";
 
 /**
+ * 1 つの投稿に書けるメンション（`@ユーザー名`）は 10 人まで。同じユーザーは 1 人と数え、大文字・小文字は区別しない。
+ * 実在しないユーザー名も数える（実在するかは DB を見ないと分からないので、入口では書かれた数で弾く）。
+ * D1 は 1 つのクエリに渡せるパラメータが 100 個までなので、メンションと通知をまとめて挿入できる数に抑える。
+ * 読み方は `src/api/domain/post.ts` の parseMentions と同じにそろえる。
+ */
+alias mentionLimitRefine = ".refine((value) => new Set(Array.from(value.matchAll(/(?<![A-Za-z0-9_@/.])@([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_])/gu), (match) => (match[1] ?? '').toLowerCase())).size <= 10, { message: 'メンションは 10 人までにしてください' })";
+
+/**
  * 1 ページあたりの件数（1〜50）。既定は 20。ほかの数値と取り違えないよう brand を付ける。
  * D1 は 1 つのクエリに渡せるパラメータが 100 個までなので、投稿 ID を一覧で渡すクエリが
  * それを超えないよう上限を 50 にする。
@@ -95,6 +103,19 @@ scalar notificationId extends string;
 )
 @extension("x-brand", "Username")
 scalar username extends string;
+
+/**
+ * ユーザー名の補完に使う検索語。ユーザー名の先頭の何文字か（`@al` まで打ったときの `al`）。
+ * 使える文字と長さは username と同じ。大文字・小文字は区別しない。
+ */
+@pattern("^[a-zA-Z0-9_]{1,15}$")
+@maxLength(15)
+@extension(
+  "x-error-message",
+  "検索語は 15 文字以内の英数字とアンダースコアで入力してください"
+)
+@extension("x-brand", "UsernamePrefix")
+scalar usernamePrefix extends string;
 
 /** メールアドレス（RFC 形式）。正規化（前後の空白除去・小文字化）は zod に任せる。 */
 @format("email")
@@ -169,12 +190,16 @@ scalar fullName extends string;
 @extension("x-maxLength-message", "自己紹介は 160 文字以内で入力してください")
 scalar bio extends string;
 
-/** 投稿の本文（1〜280 文字）。前後の空白は除く。本文なしで画像だけを投稿するときは、項目ごと省略する。 */
+/**
+ * 投稿の本文（1〜280 文字）。前後の空白は除く。本文なしで画像だけを投稿するときは、項目ごと省略する。
+ * メンション（`@ユーザー名`）は 10 人まで。
+ */
 @minLength(1)
 @maxLength(280)
 @extension("x-minLength-message", "本文を入力してください")
 @extension("x-maxLength-message", "本文は 280 文字以内で入力してください")
 @extension("x-trim", true)
+@extension("x-refine", mentionLimitRefine)
 scalar postText extends string;
 
 /**
@@ -200,6 +225,9 @@ model UserSummary {
   /** プロフィール画像の配信 URL（`/api/media/…`。未設定なら null） */
   profileImg: string | null;
 }
+
+/** ユーザーの概要の一覧（ユーザー名の補完の候補・投稿のメンションなど） */
+model UserSummaryList is Array<UserSummary>;
 
 /** プロフィール（自分・他人のプロフィール表示）。 */
 @example(#{
@@ -288,6 +316,16 @@ model DeviceList is Array<Device>;
 /** プロフィール一覧（おすすめユーザーなど） */
 model UserProfileList is Array<UserProfile>;
 
+/** プロフィール一覧の 1 ページ（フォロー中・フォロワーの一覧）。 */
+@example(#{ items: #[], nextCursor: null })
+model UserProfilePage {
+  /** このページのユーザー（フォローした日時の新しい順） */
+  items: UserProfileList;
+
+  /** 次のページのカーソル。もうなければ null */
+  nextCursor: cursor | null;
+}
+
 /** ログイン中のユーザー（auth の me / signup / login のレスポンス） */
 @example(#{
   id: "al9a2b3c4d5e6f7g8h9i0j1k",
@@ -338,6 +376,7 @@ model AuthUser {
   },
   repostCount: 3,
   reposted: false,
+  mentions: #[],
   createdAt: utcDateTime.fromISO("2024-01-01T00:00:00.000Z"),
   updatedAt: utcDateTime.fromISO("2024-01-01T00:00:00.000Z"),
 })
@@ -362,6 +401,12 @@ model Post {
 
   /** このフィード項目をリポストしたユーザー（リポスト由来の項目のときだけ。元の投稿では省略） */
   repostedBy?: UserSummary;
+
+  /**
+   * 本文でメンションされたユーザー（`@ユーザー名`。投稿したときに実在したユーザーだけ）。なければ空配列。
+   * 画面は、本文の `@ユーザー名` のうちここにあるものだけをプロフィールへのリンクにする。
+   */
+  mentions: UserSummaryList;
 
   /** 作成日時（ISO 8601） */
   @extension("x-transform", dateTimeTransform)
@@ -389,6 +434,19 @@ model PostPage {
 union NotificationType {
   /** フォローされた */
   follow: "follow",
+
+  /** 投稿でメンションされた */
+  mention: "mention",
+}
+
+/** 通知のもとになった投稿の抜粋（メンションされた投稿）。 */
+@example(#{ id: "po9a2b3c4d5e6f7g8h9i0j1k", text: "@alice こんにちは！" })
+model NotificationPost {
+  /** 投稿 ID */
+  id: postId;
+
+  /** 本文 */
+  text?: string;
 }
 
 /** 通知 */
@@ -408,7 +466,7 @@ model Notification {
   /** 通知 ID */
   id: notificationId;
 
-  /** 種類（follow） */
+  /** 種類（follow / mention） */
   type: NotificationType;
 
   /** 既読フラグ */
@@ -416,6 +474,9 @@ model Notification {
 
   /** 通知を発生させたユーザー */
   from: UserSummary;
+
+  /** 通知のもとになった投稿（mention のときだけ。follow では省略） */
+  post?: NotificationPost;
 
   /** 作成日時（ISO 8601） */
   @extension("x-transform", dateTimeTransform)
@@ -1158,6 +1219,22 @@ namespace Auth {
 @route("/users")
 @tag("users")
 namespace Users {
+  /**
+   * ユーザー名の先頭が q に一致するユーザーを、ユーザー名の順に 8 人まで返す（大文字・小文字は区別しない）。認証必須。
+   * 投稿フォームで `@` に続けて打った文字から、メンションの候補を出すのに使う。一致するユーザーがいなければ空配列。
+   */
+  @get
+  @operationId("readUsers")
+  op search(
+    /** ユーザー名の先頭の文字（`@al` まで打ったときの `al`） */
+    @query q: usernamePrefix,
+  ):
+    | UserSummaryList
+    | UnauthorizedProblemResponse
+    | ValidationProblemResponse
+    | InternalServerProblemResponse
+    | ServiceUnavailableProblemResponse;
+
   /** おすすめユーザー（自分とフォロー済みのユーザーを除く）。認証必須。 */
   @get
   @route("/suggested")
@@ -1177,6 +1254,58 @@ namespace Users {
     @path username: username,
   ):
     | UserProfile
+    | UnauthorizedProblemResponse
+    | NotFoundProblemResponse
+    | ValidationProblemResponse
+    | InternalServerProblemResponse
+    | ServiceUnavailableProblemResponse;
+
+  /**
+   * このユーザーをフォローしているユーザー（フォロワー）の一覧。フォローした日時の新しい順、ページング。認証必須。
+   * 各ユーザーの isFollowing は、閲覧者がそのユーザーをフォローしているか。
+   * `x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。
+   */
+  @get
+  @route("/{username}/followers")
+  @operationId("readFollowers")
+  @extension("x-pagination", true)
+  op followers(
+    /** フォロワーを一覧するユーザーのユーザー名 */
+    @path username: username,
+
+    /** 前のページの `nextCursor`（省略すると先頭から） */
+    @query cursor?: cursor,
+
+    /** 1 ページの件数（1〜50） */
+    @query rows: rows,
+  ):
+    | UserProfilePage
+    | UnauthorizedProblemResponse
+    | NotFoundProblemResponse
+    | ValidationProblemResponse
+    | InternalServerProblemResponse
+    | ServiceUnavailableProblemResponse;
+
+  /**
+   * このユーザーがフォローしているユーザー（フォロー中）の一覧。フォローした日時の新しい順、ページング。認証必須。
+   * 各ユーザーの isFollowing は、閲覧者がそのユーザーをフォローしているか。
+   * `x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。
+   */
+  @get
+  @route("/{username}/following")
+  @operationId("readFollowing")
+  @extension("x-pagination", true)
+  op following(
+    /** フォロー中を一覧するユーザーのユーザー名 */
+    @path username: username,
+
+    /** 前のページの `nextCursor`（省略すると先頭から） */
+    @query cursor?: cursor,
+
+    /** 1 ページの件数（1〜50） */
+    @query rows: rows,
+  ):
+    | UserProfilePage
     | UnauthorizedProblemResponse
     | NotFoundProblemResponse
     | ValidationProblemResponse
@@ -1325,7 +1454,11 @@ namespace Posts {
     | InternalServerProblemResponse
     | ServiceUnavailableProblemResponse;
 
-  /** 投稿を作成する。認証必須。text か img のどちらかが必要（なければ 400）。 */
+  /**
+   * 投稿を作成する。認証必須。text か img のどちらかが必要（なければ 400）。
+   * 本文の `@ユーザー名` のうち実在するユーザーをメンションとして記録し、自分以外には通知を送る。
+   * メンションが 10 人を超える本文は 422。
+   */
   @post
   @operationId("createPost")
   @returnsDoc("作成した投稿")

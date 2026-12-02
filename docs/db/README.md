@@ -15,15 +15,26 @@ CREATE TABLE `follows` (
 	CONSTRAINT `follows_followingId_fkey` FOREIGN KEY (`followingId`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
 );
 
+CREATE TABLE `mentions` (
+	`postId` text NOT NULL,
+	`userId` text NOT NULL,
+	`createdAt` datetime NOT NULL,
+	CONSTRAINT `mentions_pkey` PRIMARY KEY(`postId`, `userId`),
+	CONSTRAINT `mentions_postId_fkey` FOREIGN KEY (`postId`) REFERENCES `posts`(`id`) ON UPDATE CASCADE ON DELETE CASCADE,
+	CONSTRAINT `mentions_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
+);
+
 CREATE TABLE `notifications` (
 	`id` text PRIMARY KEY,
 	`type` text NOT NULL,
 	`read` integer DEFAULT false NOT NULL,
 	`fromId` text NOT NULL,
 	`toId` text NOT NULL,
+	`postId` text,
 	`createdAt` datetime NOT NULL,
 	CONSTRAINT `notifications_fromId_fkey` FOREIGN KEY (`fromId`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE,
-	CONSTRAINT `notifications_toId_fkey` FOREIGN KEY (`toId`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
+	CONSTRAINT `notifications_toId_fkey` FOREIGN KEY (`toId`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE,
+	CONSTRAINT `notifications_postId_fkey` FOREIGN KEY (`postId`) REFERENCES `posts`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
 );
 
 CREATE TABLE `posts` (
@@ -91,11 +102,15 @@ CREATE TABLE `users` (
 	`updatedAt` datetime NOT NULL
 );
 
-CREATE INDEX `follows_followingId_idx` ON `follows` (`followingId`);
+CREATE INDEX `follows_followerId_createdAt_idx` ON `follows` (`followerId`,`createdAt`);
+
+CREATE INDEX `follows_followingId_createdAt_idx` ON `follows` (`followingId`,`createdAt`);
+
+CREATE INDEX `mentions_userId_idx` ON `mentions` (`userId`);
 
 CREATE INDEX `notifications_toId_createdAt_idx` ON `notifications` (`toId`,`createdAt`);
 
-CREATE UNIQUE INDEX `notifications_fromId_toId_type_key` ON `notifications` (`fromId`,`toId`,`type`);
+CREATE UNIQUE INDEX `notifications_fromId_toId_type_postId_key` ON `notifications` (`fromId`,`toId`,`type`,`postId`);
 
 CREATE INDEX `posts_createdAt_idx` ON `posts` (`createdAt`);
 
@@ -118,15 +133,16 @@ CREATE UNIQUE INDEX `users_email_key` ON `users` (`email`);
 
 ## Contents
 
-| Table                                 | Name in the database | Description                                                                                                 |
-| ------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [users](#table-users)                 | `users`              |                                                                                                             |
-| [recoveryCodes](#table-recoveryCodes) | `recovery_codes`     | 2 段階認証のリカバリーコード。認証アプリを使えないときに 1 回ずつ使える。使っても行は消さずに記録として残す |
-| [refreshTokens](#table-refreshTokens) | `refresh_tokens`     | ログインした端末ごとのリフレッシュトークンの系列。1 端末 1 行で、取り消しても行は消さずに記録として残す     |
-| [posts](#table-posts)                 | `posts`              |                                                                                                             |
-| [follows](#table-follows)             | `follows`            |                                                                                                             |
-| [reposts](#table-reposts)             | `reposts`            |                                                                                                             |
-| [notifications](#table-notifications) | `notifications`      |                                                                                                             |
+| Table                                 | Name in the database | Description |
+| ------------------------------------- | -------------------- | ----------- |
+| [users](#table-users)                 | `users`              |             |
+| [recoveryCodes](#table-recoveryCodes) | `recovery_codes`     |             |
+| [refreshTokens](#table-refreshTokens) | `refresh_tokens`     |             |
+| [posts](#table-posts)                 | `posts`              |             |
+| [follows](#table-follows)             | `follows`            |             |
+| [reposts](#table-reposts)             | `reposts`            |             |
+| [mentions](#table-mentions)           | `mentions`           |             |
+| [notifications](#table-notifications) | `notifications`      |             |
 
 ## Tables
 
@@ -197,6 +213,7 @@ CREATE UNIQUE INDEX `users_email_key` ON `users` (`email`);
 - `id` → [follows.followerId](#table-follows) (one to many, on delete cascade, on update cascade)
 - `id` → [follows.followingId](#table-follows) (one to many, on delete cascade, on update cascade)
 - `id` → [reposts.userId](#table-reposts) (one to many, on delete cascade, on update cascade)
+- `id` → [mentions.userId](#table-mentions) (one to many, on delete cascade, on update cascade)
 - `id` → [notifications.fromId](#table-notifications) (one to many, on delete cascade, on update cascade)
 - `id` → [notifications.toId](#table-notifications) (one to many, on delete cascade, on update cascade)
 
@@ -238,12 +255,13 @@ db.query.users.findMany({
     notificationsTo: true,
     refreshTokens: true,
     recoveryCodes: true,
+    mentions: true,
   },
 })
 ```
 
 ```sql
-select "d0"."id" as "id", "d0"."username" as "username", "d0"."usernameKey" as "usernameKey", "d0"."fullName" as "fullName", "d0"."email" as "email", "d0"."password" as "password", "d0"."profileImg" as "profileImg", "d0"."coverImg" as "coverImg", "d0"."bio" as "bio", "d0"."link" as "link", "d0"."totpSecret" as "totpSecret", "d0"."totpEnabledAt" as "totpEnabledAt", "d0"."totpLastCounter" as "totpLastCounter", "d0"."totpFailedCount" as "totpFailedCount", "d0"."totpLockedUntil" as "totpLockedUntil", "d0"."createdAt" as "createdAt", "d0"."updatedAt" as "updatedAt", (select json_group_array(json_object('id', "id", 'text', "text", 'img', "img", 'authorId', "authorId", 'createdAt', "createdAt", 'updatedAt', "updatedAt")) as "r" from (select "d1"."id" as "id", "d1"."text" as "text", "d1"."img" as "img", "d1"."authorId" as "authorId", "d1"."createdAt" as "createdAt", "d1"."updatedAt" as "updatedAt" from "posts" as "d1" where "d0"."id" = "d1"."authorId") as "t") as "posts", (select json_group_array(json_object('userId', "userId", 'postId', "postId", 'createdAt', "createdAt")) as "r" from (select "d1"."userId" as "userId", "d1"."postId" as "postId", "d1"."createdAt" as "createdAt" from "reposts" as "d1" where "d0"."id" = "d1"."userId") as "t") as "reposts", (select json_group_array(json_object('followerId', "followerId", 'followingId', "followingId", 'createdAt', "createdAt")) as "r" from (select "d1"."followerId" as "followerId", "d1"."followingId" as "followingId", "d1"."createdAt" as "createdAt" from "follows" as "d1" where "d0"."id" = "d1"."followerId") as "t") as "following", (select json_group_array(json_object('followerId', "followerId", 'followingId', "followingId", 'createdAt', "createdAt")) as "r" from (select "d1"."followerId" as "followerId", "d1"."followingId" as "followingId", "d1"."createdAt" as "createdAt" from "follows" as "d1" where "d0"."id" = "d1"."followingId") as "t") as "followers", (select json_group_array(json_object('id', "id", 'type', "type", 'read', "read", 'fromId', "fromId", 'toId', "toId", 'createdAt', "createdAt")) as "r" from (select "d1"."id" as "id", "d1"."type" as "type", "d1"."read" as "read", "d1"."fromId" as "fromId", "d1"."toId" as "toId", "d1"."createdAt" as "createdAt" from "notifications" as "d1" where "d0"."id" = "d1"."fromId") as "t") as "notificationsFrom", (select json_group_array(json_object('id', "id", 'type', "type", 'read', "read", 'fromId', "fromId", 'toId', "toId", 'createdAt', "createdAt")) as "r" from (select "d1"."id" as "id", "d1"."type" as "type", "d1"."read" as "read", "d1"."fromId" as "fromId", "d1"."toId" as "toId", "d1"."createdAt" as "createdAt" from "notifications" as "d1" where "d0"."id" = "d1"."toId") as "t") as "notificationsTo", (select json_group_array(json_object('id', "id", 'userId', "userId", 'currentJti', "currentJti", 'previousJti', "previousJti", 'rotatedAt', "rotatedAt", 'createdAt', "createdAt", 'lastUsedAt', "lastUsedAt", 'expiresAt', "expiresAt", 'absoluteExpiresAt', "absoluteExpiresAt", 'revokedAt', "revokedAt", 'revokedReason', "revokedReason", 'ip', "ip", 'userAgent', "userAgent")) as "r" from (select "d1"."id" as "id", "d1"."userId" as "userId", "d1"."currentJti" as "currentJti", "d1"."previousJti" as "previousJti", "d1"."rotatedAt" as "rotatedAt", "d1"."createdAt" as "createdAt", "d1"."lastUsedAt" as "lastUsedAt", "d1"."expiresAt" as "expiresAt", "d1"."absoluteExpiresAt" as "absoluteExpiresAt", "d1"."revokedAt" as "revokedAt", "d1"."revokedReason" as "revokedReason", "d1"."ip" as "ip", "d1"."userAgent" as "userAgent" from "refresh_tokens" as "d1" where "d0"."id" = "d1"."userId") as "t") as "refreshTokens", (select json_group_array(json_object('id', "id", 'userId', "userId", 'codeHash', "codeHash", 'createdAt', "createdAt", 'usedAt', "usedAt")) as "r" from (select "d1"."id" as "id", "d1"."userId" as "userId", "d1"."codeHash" as "codeHash", "d1"."createdAt" as "createdAt", "d1"."usedAt" as "usedAt" from "recovery_codes" as "d1" where "d0"."id" = "d1"."userId") as "t") as "recoveryCodes"
+select "d0"."id" as "id", "d0"."username" as "username", "d0"."usernameKey" as "usernameKey", "d0"."fullName" as "fullName", "d0"."email" as "email", "d0"."password" as "password", "d0"."profileImg" as "profileImg", "d0"."coverImg" as "coverImg", "d0"."bio" as "bio", "d0"."link" as "link", "d0"."totpSecret" as "totpSecret", "d0"."totpEnabledAt" as "totpEnabledAt", "d0"."totpLastCounter" as "totpLastCounter", "d0"."totpFailedCount" as "totpFailedCount", "d0"."totpLockedUntil" as "totpLockedUntil", "d0"."createdAt" as "createdAt", "d0"."updatedAt" as "updatedAt", (select json_group_array(json_object('id', "id", 'text', "text", 'img', "img", 'authorId', "authorId", 'createdAt', "createdAt", 'updatedAt', "updatedAt")) as "r" from (select "d1"."id" as "id", "d1"."text" as "text", "d1"."img" as "img", "d1"."authorId" as "authorId", "d1"."createdAt" as "createdAt", "d1"."updatedAt" as "updatedAt" from "posts" as "d1" where "d0"."id" = "d1"."authorId") as "t") as "posts", (select json_group_array(json_object('userId', "userId", 'postId', "postId", 'createdAt', "createdAt")) as "r" from (select "d1"."userId" as "userId", "d1"."postId" as "postId", "d1"."createdAt" as "createdAt" from "reposts" as "d1" where "d0"."id" = "d1"."userId") as "t") as "reposts", (select json_group_array(json_object('followerId', "followerId", 'followingId', "followingId", 'createdAt', "createdAt")) as "r" from (select "d1"."followerId" as "followerId", "d1"."followingId" as "followingId", "d1"."createdAt" as "createdAt" from "follows" as "d1" where "d0"."id" = "d1"."followerId") as "t") as "following", (select json_group_array(json_object('followerId', "followerId", 'followingId', "followingId", 'createdAt', "createdAt")) as "r" from (select "d1"."followerId" as "followerId", "d1"."followingId" as "followingId", "d1"."createdAt" as "createdAt" from "follows" as "d1" where "d0"."id" = "d1"."followingId") as "t") as "followers", (select json_group_array(json_object('id', "id", 'type', "type", 'read', "read", 'fromId', "fromId", 'toId', "toId", 'postId', "postId", 'createdAt', "createdAt")) as "r" from (select "d1"."id" as "id", "d1"."type" as "type", "d1"."read" as "read", "d1"."fromId" as "fromId", "d1"."toId" as "toId", "d1"."postId" as "postId", "d1"."createdAt" as "createdAt" from "notifications" as "d1" where "d0"."id" = "d1"."fromId") as "t") as "notificationsFrom", (select json_group_array(json_object('id', "id", 'type', "type", 'read', "read", 'fromId', "fromId", 'toId', "toId", 'postId', "postId", 'createdAt', "createdAt")) as "r" from (select "d1"."id" as "id", "d1"."type" as "type", "d1"."read" as "read", "d1"."fromId" as "fromId", "d1"."toId" as "toId", "d1"."postId" as "postId", "d1"."createdAt" as "createdAt" from "notifications" as "d1" where "d0"."id" = "d1"."toId") as "t") as "notificationsTo", (select json_group_array(json_object('id', "id", 'userId', "userId", 'currentJti', "currentJti", 'previousJti', "previousJti", 'rotatedAt', "rotatedAt", 'createdAt', "createdAt", 'lastUsedAt', "lastUsedAt", 'expiresAt', "expiresAt", 'absoluteExpiresAt', "absoluteExpiresAt", 'revokedAt', "revokedAt", 'revokedReason', "revokedReason", 'ip', "ip", 'userAgent', "userAgent")) as "r" from (select "d1"."id" as "id", "d1"."userId" as "userId", "d1"."currentJti" as "currentJti", "d1"."previousJti" as "previousJti", "d1"."rotatedAt" as "rotatedAt", "d1"."createdAt" as "createdAt", "d1"."lastUsedAt" as "lastUsedAt", "d1"."expiresAt" as "expiresAt", "d1"."absoluteExpiresAt" as "absoluteExpiresAt", "d1"."revokedAt" as "revokedAt", "d1"."revokedReason" as "revokedReason", "d1"."ip" as "ip", "d1"."userAgent" as "userAgent" from "refresh_tokens" as "d1" where "d0"."id" = "d1"."userId") as "t") as "refreshTokens", (select json_group_array(json_object('id', "id", 'userId', "userId", 'codeHash', "codeHash", 'createdAt', "createdAt", 'usedAt', "usedAt")) as "r" from (select "d1"."id" as "id", "d1"."userId" as "userId", "d1"."codeHash" as "codeHash", "d1"."createdAt" as "createdAt", "d1"."usedAt" as "usedAt" from "recovery_codes" as "d1" where "d0"."id" = "d1"."userId") as "t") as "recoveryCodes", (select json_group_array(json_object('postId', "postId", 'userId', "userId", 'createdAt', "createdAt")) as "r" from (select "d1"."postId" as "postId", "d1"."userId" as "userId", "d1"."createdAt" as "createdAt" from "mentions" as "d1" where "d0"."id" = "d1"."userId") as "t") as "mentions"
 from "users" as "d0"
 ```
 
@@ -307,7 +325,7 @@ where "users"."id" = ?
 
 ### recoveryCodes
 
-Table `recovery_codes`. 2 段階認証のリカバリーコード。認証アプリを使えないときに 1 回ずつ使える。使っても行は消さずに記録として残す
+Table `recovery_codes`.
 
 ![recoveryCodes and the tables it relates to](tables/recoveryCodes.svg)
 
@@ -439,7 +457,7 @@ where "recovery_codes"."id" = ?
 
 ### refreshTokens
 
-Table `refresh_tokens`. ログインした端末ごとのリフレッシュトークンの系列。1 端末 1 行で、取り消しても行は消さずに記録として残す
+Table `refresh_tokens`.
 
 ![refreshTokens and the tables it relates to](tables/refreshTokens.svg)
 
@@ -627,6 +645,8 @@ CREATE INDEX `posts_authorId_createdAt_idx` ON `posts` (`authorId`,`createdAt`);
 #### Referenced by
 
 - `id` → [reposts.postId](#table-reposts) (one to many, on delete cascade, on update cascade)
+- `id` → [mentions.postId](#table-mentions) (one to many, on delete cascade, on update cascade)
+- `id` → [notifications.postId](#table-notifications) (one to many, on delete cascade, on update cascade)
 
 <details>
 <summary>Queries and their SQL</summary>
@@ -656,11 +676,13 @@ from "posts"
 **Find many with relations**: The rows of posts with what they relate to, through the relational query API.
 
 ```ts
-db.query.posts.findMany({ with: { author: true, reposts: true } })
+db.query.posts.findMany({
+  with: { author: true, reposts: true, mentions: true, notifications: true },
+})
 ```
 
 ```sql
-select "d0"."id" as "id", "d0"."text" as "text", "d0"."img" as "img", "d0"."authorId" as "authorId", "d0"."createdAt" as "createdAt", "d0"."updatedAt" as "updatedAt", (select json_object('id', "id", 'username', "username", 'usernameKey', "usernameKey", 'fullName', "fullName", 'email', "email", 'password', "password", 'profileImg', "profileImg", 'coverImg', "coverImg", 'bio', "bio", 'link', "link", 'totpSecret', "totpSecret", 'totpEnabledAt', "totpEnabledAt", 'totpLastCounter', "totpLastCounter", 'totpFailedCount', "totpFailedCount", 'totpLockedUntil', "totpLockedUntil", 'createdAt', "createdAt", 'updatedAt', "updatedAt") as "r" from (select "d1"."id" as "id", "d1"."username" as "username", "d1"."usernameKey" as "usernameKey", "d1"."fullName" as "fullName", "d1"."email" as "email", "d1"."password" as "password", "d1"."profileImg" as "profileImg", "d1"."coverImg" as "coverImg", "d1"."bio" as "bio", "d1"."link" as "link", "d1"."totpSecret" as "totpSecret", "d1"."totpEnabledAt" as "totpEnabledAt", "d1"."totpLastCounter" as "totpLastCounter", "d1"."totpFailedCount" as "totpFailedCount", "d1"."totpLockedUntil" as "totpLockedUntil", "d1"."createdAt" as "createdAt", "d1"."updatedAt" as "updatedAt" from "users" as "d1" where "d0"."authorId" = "d1"."id" limit ?) as "t") as "author", (select json_group_array(json_object('userId', "userId", 'postId', "postId", 'createdAt', "createdAt")) as "r" from (select "d1"."userId" as "userId", "d1"."postId" as "postId", "d1"."createdAt" as "createdAt" from "reposts" as "d1" where "d0"."id" = "d1"."postId") as "t") as "reposts"
+select "d0"."id" as "id", "d0"."text" as "text", "d0"."img" as "img", "d0"."authorId" as "authorId", "d0"."createdAt" as "createdAt", "d0"."updatedAt" as "updatedAt", (select json_object('id', "id", 'username', "username", 'usernameKey', "usernameKey", 'fullName', "fullName", 'email', "email", 'password', "password", 'profileImg', "profileImg", 'coverImg', "coverImg", 'bio', "bio", 'link', "link", 'totpSecret', "totpSecret", 'totpEnabledAt', "totpEnabledAt", 'totpLastCounter', "totpLastCounter", 'totpFailedCount', "totpFailedCount", 'totpLockedUntil', "totpLockedUntil", 'createdAt', "createdAt", 'updatedAt', "updatedAt") as "r" from (select "d1"."id" as "id", "d1"."username" as "username", "d1"."usernameKey" as "usernameKey", "d1"."fullName" as "fullName", "d1"."email" as "email", "d1"."password" as "password", "d1"."profileImg" as "profileImg", "d1"."coverImg" as "coverImg", "d1"."bio" as "bio", "d1"."link" as "link", "d1"."totpSecret" as "totpSecret", "d1"."totpEnabledAt" as "totpEnabledAt", "d1"."totpLastCounter" as "totpLastCounter", "d1"."totpFailedCount" as "totpFailedCount", "d1"."totpLockedUntil" as "totpLockedUntil", "d1"."createdAt" as "createdAt", "d1"."updatedAt" as "updatedAt" from "users" as "d1" where "d0"."authorId" = "d1"."id" limit ?) as "t") as "author", (select json_group_array(json_object('userId', "userId", 'postId', "postId", 'createdAt', "createdAt")) as "r" from (select "d1"."userId" as "userId", "d1"."postId" as "postId", "d1"."createdAt" as "createdAt" from "reposts" as "d1" where "d0"."id" = "d1"."postId") as "t") as "reposts", (select json_group_array(json_object('postId', "postId", 'userId', "userId", 'createdAt', "createdAt")) as "r" from (select "d1"."postId" as "postId", "d1"."userId" as "userId", "d1"."createdAt" as "createdAt" from "mentions" as "d1" where "d0"."id" = "d1"."postId") as "t") as "mentions", (select json_group_array(json_object('id', "id", 'type', "type", 'read', "read", 'fromId', "fromId", 'toId', "toId", 'postId', "postId", 'createdAt', "createdAt")) as "r" from (select "d1"."id" as "id", "d1"."type" as "type", "d1"."read" as "read", "d1"."fromId" as "fromId", "d1"."toId" as "toId", "d1"."postId" as "postId", "d1"."createdAt" as "createdAt" from "notifications" as "d1" where "d0"."id" = "d1"."postId") as "t") as "notifications"
 from "posts" as "d0"
 -- params: [1]
 ```
@@ -738,13 +760,16 @@ CREATE TABLE `follows` (
 	CONSTRAINT `follows_followingId_fkey` FOREIGN KEY (`followingId`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
 );
 
-CREATE INDEX `follows_followingId_idx` ON `follows` (`followingId`);
+CREATE INDEX `follows_followerId_createdAt_idx` ON `follows` (`followerId`,`createdAt`);
+
+CREATE INDEX `follows_followingId_createdAt_idx` ON `follows` (`followingId`,`createdAt`);
 ```
 
 #### Indexes
 
 - PRIMARY KEY `followerId`, `followingId`
-- INDEX `followingId`
+- INDEX `followerId`, `createdAt`
+- INDEX `followingId`, `createdAt`
 
 #### References
 
@@ -964,20 +989,145 @@ where (("reposts"."userId" = ?) and ("reposts"."postId" = ?))
 
 </details>
 
+<a id="table-mentions"></a>
+
+### mentions
+
+![mentions and the tables it relates to](tables/mentions.svg)
+
+| Column      | Type          | Constraints                            | Default         | Description                   |
+| ----------- | ------------- | -------------------------------------- | --------------- | ----------------------------- |
+| `postId`    | `text`        | PK NOT NULL → [posts.id](#table-posts) |                 | 投稿 ID                       |
+| `userId`    | `text`        | PK NOT NULL → [users.id](#table-users) |                 | メンションされたユーザーの ID |
+| `createdAt` | `utcDateTime` | NOT NULL                               | `.$defaultFn()` | 作成日時                      |
+
+#### Definition
+
+```sql
+CREATE TABLE `mentions` (
+	`postId` text NOT NULL,
+	`userId` text NOT NULL,
+	`createdAt` datetime NOT NULL,
+	CONSTRAINT `mentions_pkey` PRIMARY KEY(`postId`, `userId`),
+	CONSTRAINT `mentions_postId_fkey` FOREIGN KEY (`postId`) REFERENCES `posts`(`id`) ON UPDATE CASCADE ON DELETE CASCADE,
+	CONSTRAINT `mentions_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
+);
+
+CREATE INDEX `mentions_userId_idx` ON `mentions` (`userId`);
+```
+
+#### Indexes
+
+- PRIMARY KEY `postId`, `userId`
+- INDEX `userId`
+
+#### References
+
+- `postId` → [posts.id](#table-posts) (many to one, on delete cascade, on update cascade)
+- `userId` → [users.id](#table-users) (many to one, on delete cascade, on update cascade)
+
+<details>
+<summary>Queries and their SQL</summary>
+
+**Select**: Every row of mentions.
+
+```ts
+db.select().from(mentions)
+```
+
+```sql
+select "postId", "userId", "createdAt"
+from "mentions"
+```
+
+**Count**: How many rows mentions has.
+
+```ts
+db.select({ count: count() }).from(mentions)
+```
+
+```sql
+select count(*)
+from "mentions"
+```
+
+**Find many with relations**: The rows of mentions with what they relate to, through the relational query API.
+
+```ts
+db.query.mentions.findMany({ with: { post: true, user: true } })
+```
+
+```sql
+select "d0"."postId" as "postId", "d0"."userId" as "userId", "d0"."createdAt" as "createdAt", (select json_object('id', "id", 'text', "text", 'img', "img", 'authorId', "authorId", 'createdAt', "createdAt", 'updatedAt', "updatedAt") as "r" from (select "d1"."id" as "id", "d1"."text" as "text", "d1"."img" as "img", "d1"."authorId" as "authorId", "d1"."createdAt" as "createdAt", "d1"."updatedAt" as "updatedAt" from "posts" as "d1" where "d0"."postId" = "d1"."id" limit ?) as "t") as "post", (select json_object('id', "id", 'username', "username", 'usernameKey', "usernameKey", 'fullName', "fullName", 'email', "email", 'password', "password", 'profileImg', "profileImg", 'coverImg', "coverImg", 'bio', "bio", 'link', "link", 'totpSecret', "totpSecret", 'totpEnabledAt', "totpEnabledAt", 'totpLastCounter', "totpLastCounter", 'totpFailedCount', "totpFailedCount", 'totpLockedUntil', "totpLockedUntil", 'createdAt', "createdAt", 'updatedAt', "updatedAt") as "r" from (select "d1"."id" as "id", "d1"."username" as "username", "d1"."usernameKey" as "usernameKey", "d1"."fullName" as "fullName", "d1"."email" as "email", "d1"."password" as "password", "d1"."profileImg" as "profileImg", "d1"."coverImg" as "coverImg", "d1"."bio" as "bio", "d1"."link" as "link", "d1"."totpSecret" as "totpSecret", "d1"."totpEnabledAt" as "totpEnabledAt", "d1"."totpLastCounter" as "totpLastCounter", "d1"."totpFailedCount" as "totpFailedCount", "d1"."totpLockedUntil" as "totpLockedUntil", "d1"."createdAt" as "createdAt", "d1"."updatedAt" as "updatedAt" from "users" as "d1" where "d0"."userId" = "d1"."id" limit ?) as "t") as "user"
+from "mentions" as "d0"
+-- params: [1,1]
+```
+
+**Find by primary key**: One row of mentions, through the relational query API.
+
+```ts
+db.query.mentions.findFirst({ where: { postId: 'postId', userId: 'userId' } })
+```
+
+```sql
+select "d0"."postId" as "postId", "d0"."userId" as "userId", "d0"."createdAt" as "createdAt"
+from "mentions" as "d0"
+where (("d0"."postId" = ?) and ("d0"."userId" = ?))
+limit ?
+-- params: ["postId","userId",1]
+```
+
+**Insert**: Adds a row to mentions, giving the columns that have no default.
+
+```ts
+db.insert(mentions).values({ postId: 'postId', userId: 'userId' })
+```
+
+```sql
+insert into "mentions" ("postId", "userId", "createdAt")
+values (?, ?, ?)
+-- params: ["postId","userId","2026-01-01T00:00:00.000+00:00"]
+```
+
+**Update**: Changes a row of mentions, found by its primary key.
+
+```ts
+db.update(mentions)
+  .set({ createdAt: 'createdAt' })
+  .where(and(eq(mentions.postId, 'postId'), eq(mentions.userId, 'userId')))
+```
+
+> drizzle-orm could not build its SQL: value.toISOString is not a function
+
+**Delete**: Deletes a row of mentions, found by its primary key.
+
+```ts
+db.delete(mentions).where(and(eq(mentions.postId, 'postId'), eq(mentions.userId, 'userId')))
+```
+
+```sql
+delete from "mentions"
+where (("mentions"."postId" = ?) and ("mentions"."userId" = ?))
+-- params: ["postId","userId"]
+```
+
+</details>
+
 <a id="table-notifications"></a>
 
 ### notifications
 
 ![notifications and the tables it relates to](tables/notifications.svg)
 
-| Column      | Type          | Constraints                         | Default           | Description                   |
-| ----------- | ------------- | ----------------------------------- | ----------------- | ----------------------------- |
-| `id`        | `text`        | PK NOT NULL                         | `.$defaultFn()`   | 通知 ID                       |
-| `type`      | `text`        | NOT NULL                            |                   | 種類                          |
-| `read`      | `integer`     | NOT NULL                            | `.default(false)` | 既読フラグ                    |
-| `fromId`    | `text`        | NOT NULL → [users.id](#table-users) |                   | 通知を発生させたユーザーの ID |
-| `toId`      | `text`        | NOT NULL → [users.id](#table-users) |                   | 通知先ユーザーの ID           |
-| `createdAt` | `utcDateTime` | NOT NULL                            | `.$defaultFn()`   | 作成日時                      |
+| Column      | Type          | Constraints                         | Default           | Description                                                         |
+| ----------- | ------------- | ----------------------------------- | ----------------- | ------------------------------------------------------------------- |
+| `id`        | `text`        | PK NOT NULL                         | `.$defaultFn()`   | 通知 ID                                                             |
+| `type`      | `text`        | NOT NULL                            |                   | 種類                                                                |
+| `read`      | `integer`     | NOT NULL                            | `.default(false)` | 既読フラグ                                                          |
+| `fromId`    | `text`        | NOT NULL → [users.id](#table-users) |                   | 通知を発生させたユーザーの ID                                       |
+| `toId`      | `text`        | NOT NULL → [users.id](#table-users) |                   | 通知先ユーザーの ID                                                 |
+| `postId`    | `text`        | NULL → [posts.id](#table-posts)     |                   | 通知のもとになった投稿の ID（mention のときだけ。follow では null） |
+| `createdAt` | `utcDateTime` | NOT NULL                            | `.$defaultFn()`   | 作成日時                                                            |
 
 #### Definition
 
@@ -988,25 +1138,28 @@ CREATE TABLE `notifications` (
 	`read` integer DEFAULT false NOT NULL,
 	`fromId` text NOT NULL,
 	`toId` text NOT NULL,
+	`postId` text,
 	`createdAt` datetime NOT NULL,
 	CONSTRAINT `notifications_fromId_fkey` FOREIGN KEY (`fromId`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE,
-	CONSTRAINT `notifications_toId_fkey` FOREIGN KEY (`toId`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
+	CONSTRAINT `notifications_toId_fkey` FOREIGN KEY (`toId`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE,
+	CONSTRAINT `notifications_postId_fkey` FOREIGN KEY (`postId`) REFERENCES `posts`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
 );
 
 CREATE INDEX `notifications_toId_createdAt_idx` ON `notifications` (`toId`,`createdAt`);
 
-CREATE UNIQUE INDEX `notifications_fromId_toId_type_key` ON `notifications` (`fromId`,`toId`,`type`);
+CREATE UNIQUE INDEX `notifications_fromId_toId_type_postId_key` ON `notifications` (`fromId`,`toId`,`type`,`postId`);
 ```
 
 #### Indexes
 
 - INDEX `toId`, `createdAt`
-- UNIQUE `fromId`, `toId`, `type`
+- UNIQUE `fromId`, `toId`, `type`, `postId`
 
 #### References
 
 - `fromId` → [users.id](#table-users) (many to one, on delete cascade, on update cascade)
 - `toId` → [users.id](#table-users) (many to one, on delete cascade, on update cascade)
+- `postId` → [posts.id](#table-posts) (many to one, on delete cascade, on update cascade)
 
 <details>
 <summary>Queries and their SQL</summary>
@@ -1018,7 +1171,7 @@ db.select().from(notifications)
 ```
 
 ```sql
-select "id", "type", "read", "fromId", "toId", "createdAt"
+select "id", "type", "read", "fromId", "toId", "postId", "createdAt"
 from "notifications"
 ```
 
@@ -1036,13 +1189,13 @@ from "notifications"
 **Find many with relations**: The rows of notifications with what they relate to, through the relational query API.
 
 ```ts
-db.query.notifications.findMany({ with: { from: true, to: true } })
+db.query.notifications.findMany({ with: { from: true, to: true, post: true } })
 ```
 
 ```sql
-select "d0"."id" as "id", "d0"."type" as "type", "d0"."read" as "read", "d0"."fromId" as "fromId", "d0"."toId" as "toId", "d0"."createdAt" as "createdAt", (select json_object('id', "id", 'username', "username", 'usernameKey', "usernameKey", 'fullName', "fullName", 'email', "email", 'password', "password", 'profileImg', "profileImg", 'coverImg', "coverImg", 'bio', "bio", 'link', "link", 'totpSecret', "totpSecret", 'totpEnabledAt', "totpEnabledAt", 'totpLastCounter', "totpLastCounter", 'totpFailedCount', "totpFailedCount", 'totpLockedUntil', "totpLockedUntil", 'createdAt', "createdAt", 'updatedAt', "updatedAt") as "r" from (select "d1"."id" as "id", "d1"."username" as "username", "d1"."usernameKey" as "usernameKey", "d1"."fullName" as "fullName", "d1"."email" as "email", "d1"."password" as "password", "d1"."profileImg" as "profileImg", "d1"."coverImg" as "coverImg", "d1"."bio" as "bio", "d1"."link" as "link", "d1"."totpSecret" as "totpSecret", "d1"."totpEnabledAt" as "totpEnabledAt", "d1"."totpLastCounter" as "totpLastCounter", "d1"."totpFailedCount" as "totpFailedCount", "d1"."totpLockedUntil" as "totpLockedUntil", "d1"."createdAt" as "createdAt", "d1"."updatedAt" as "updatedAt" from "users" as "d1" where "d0"."fromId" = "d1"."id" limit ?) as "t") as "from", (select json_object('id', "id", 'username', "username", 'usernameKey', "usernameKey", 'fullName', "fullName", 'email', "email", 'password', "password", 'profileImg', "profileImg", 'coverImg', "coverImg", 'bio', "bio", 'link', "link", 'totpSecret', "totpSecret", 'totpEnabledAt', "totpEnabledAt", 'totpLastCounter', "totpLastCounter", 'totpFailedCount', "totpFailedCount", 'totpLockedUntil', "totpLockedUntil", 'createdAt', "createdAt", 'updatedAt', "updatedAt") as "r" from (select "d1"."id" as "id", "d1"."username" as "username", "d1"."usernameKey" as "usernameKey", "d1"."fullName" as "fullName", "d1"."email" as "email", "d1"."password" as "password", "d1"."profileImg" as "profileImg", "d1"."coverImg" as "coverImg", "d1"."bio" as "bio", "d1"."link" as "link", "d1"."totpSecret" as "totpSecret", "d1"."totpEnabledAt" as "totpEnabledAt", "d1"."totpLastCounter" as "totpLastCounter", "d1"."totpFailedCount" as "totpFailedCount", "d1"."totpLockedUntil" as "totpLockedUntil", "d1"."createdAt" as "createdAt", "d1"."updatedAt" as "updatedAt" from "users" as "d1" where "d0"."toId" = "d1"."id" limit ?) as "t") as "to"
+select "d0"."id" as "id", "d0"."type" as "type", "d0"."read" as "read", "d0"."fromId" as "fromId", "d0"."toId" as "toId", "d0"."postId" as "postId", "d0"."createdAt" as "createdAt", (select json_object('id', "id", 'username', "username", 'usernameKey', "usernameKey", 'fullName', "fullName", 'email', "email", 'password', "password", 'profileImg', "profileImg", 'coverImg', "coverImg", 'bio', "bio", 'link', "link", 'totpSecret', "totpSecret", 'totpEnabledAt', "totpEnabledAt", 'totpLastCounter', "totpLastCounter", 'totpFailedCount', "totpFailedCount", 'totpLockedUntil', "totpLockedUntil", 'createdAt', "createdAt", 'updatedAt', "updatedAt") as "r" from (select "d1"."id" as "id", "d1"."username" as "username", "d1"."usernameKey" as "usernameKey", "d1"."fullName" as "fullName", "d1"."email" as "email", "d1"."password" as "password", "d1"."profileImg" as "profileImg", "d1"."coverImg" as "coverImg", "d1"."bio" as "bio", "d1"."link" as "link", "d1"."totpSecret" as "totpSecret", "d1"."totpEnabledAt" as "totpEnabledAt", "d1"."totpLastCounter" as "totpLastCounter", "d1"."totpFailedCount" as "totpFailedCount", "d1"."totpLockedUntil" as "totpLockedUntil", "d1"."createdAt" as "createdAt", "d1"."updatedAt" as "updatedAt" from "users" as "d1" where "d0"."fromId" = "d1"."id" limit ?) as "t") as "from", (select json_object('id', "id", 'username', "username", 'usernameKey', "usernameKey", 'fullName', "fullName", 'email', "email", 'password', "password", 'profileImg', "profileImg", 'coverImg', "coverImg", 'bio', "bio", 'link', "link", 'totpSecret', "totpSecret", 'totpEnabledAt', "totpEnabledAt", 'totpLastCounter', "totpLastCounter", 'totpFailedCount', "totpFailedCount", 'totpLockedUntil', "totpLockedUntil", 'createdAt', "createdAt", 'updatedAt', "updatedAt") as "r" from (select "d1"."id" as "id", "d1"."username" as "username", "d1"."usernameKey" as "usernameKey", "d1"."fullName" as "fullName", "d1"."email" as "email", "d1"."password" as "password", "d1"."profileImg" as "profileImg", "d1"."coverImg" as "coverImg", "d1"."bio" as "bio", "d1"."link" as "link", "d1"."totpSecret" as "totpSecret", "d1"."totpEnabledAt" as "totpEnabledAt", "d1"."totpLastCounter" as "totpLastCounter", "d1"."totpFailedCount" as "totpFailedCount", "d1"."totpLockedUntil" as "totpLockedUntil", "d1"."createdAt" as "createdAt", "d1"."updatedAt" as "updatedAt" from "users" as "d1" where "d0"."toId" = "d1"."id" limit ?) as "t") as "to", (select json_object('id', "id", 'text', "text", 'img', "img", 'authorId', "authorId", 'createdAt', "createdAt", 'updatedAt', "updatedAt") as "r" from (select "d1"."id" as "id", "d1"."text" as "text", "d1"."img" as "img", "d1"."authorId" as "authorId", "d1"."createdAt" as "createdAt", "d1"."updatedAt" as "updatedAt" from "posts" as "d1" where "d0"."postId" = "d1"."id" limit ?) as "t") as "post"
 from "notifications" as "d0"
--- params: [1,1]
+-- params: [1,1,1]
 ```
 
 **Find by primary key**: One row of notifications, through the relational query API.
@@ -1052,7 +1205,7 @@ db.query.notifications.findFirst({ where: { id: 'id' } })
 ```
 
 ```sql
-select "d0"."id" as "id", "d0"."type" as "type", "d0"."read" as "read", "d0"."fromId" as "fromId", "d0"."toId" as "toId", "d0"."createdAt" as "createdAt"
+select "d0"."id" as "id", "d0"."type" as "type", "d0"."read" as "read", "d0"."fromId" as "fromId", "d0"."toId" as "toId", "d0"."postId" as "postId", "d0"."createdAt" as "createdAt"
 from "notifications" as "d0"
 where "d0"."id" = ?
 limit ?
@@ -1066,8 +1219,8 @@ db.insert(notifications).values({ type: 'type', fromId: 'fromId', toId: 'toId' }
 ```
 
 ```sql
-insert into "notifications" ("id", "type", "read", "fromId", "toId", "createdAt")
-values (?, ?, ?, ?, ?, ?)
+insert into "notifications" ("id", "type", "read", "fromId", "toId", "postId", "createdAt")
+values (?, ?, ?, ?, ?, null, ?)
 -- params: ["a1y072p1po5vvxfanj4cx2lp","type",0,"fromId","toId","2026-01-01T00:00:00.000+00:00"]
 ```
 

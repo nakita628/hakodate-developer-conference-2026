@@ -18,7 +18,10 @@ import {
   getNotificationsRouteHandler,
   getPostsPostIdRouteHandler,
   getPostsRouteHandler,
+  getUsersRouteHandler,
   getUsersSuggestedRouteHandler,
+  getUsersUsernameFollowersRouteHandler,
+  getUsersUsernameFollowingRouteHandler,
   getUsersUsernameRouteHandler,
   patchUsersMeRouteHandler,
   postAuthLoginRouteHandler,
@@ -50,7 +53,10 @@ import {
   getNotificationsRoute,
   getPostsPostIdRoute,
   getPostsRoute,
+  getUsersRoute,
   getUsersSuggestedRoute,
+  getUsersUsernameFollowersRoute,
+  getUsersUsernameFollowingRoute,
   getUsersUsernameRoute,
   patchUsersMeRoute,
   postAuthLoginRoute,
@@ -156,8 +162,11 @@ export const api = app
   .openapi(getAuthDevicesRoute, getAuthDevicesRouteHandler)
   .openapi(deleteAuthDevicesIdRoute, deleteAuthDevicesIdRouteHandler)
   .openapi(getAuthMeRoute, getAuthMeRouteHandler)
+  .openapi(getUsersRoute, getUsersRouteHandler)
   .openapi(getUsersSuggestedRoute, getUsersSuggestedRouteHandler)
   .openapi(getUsersUsernameRoute, getUsersUsernameRouteHandler)
+  .openapi(getUsersUsernameFollowersRoute, getUsersUsernameFollowersRouteHandler)
+  .openapi(getUsersUsernameFollowingRoute, getUsersUsernameFollowingRouteHandler)
   .openapi(patchUsersMeRoute, patchUsersMeRouteHandler)
   .openapi(deleteUsersMeRoute, deleteUsersMeRouteHandler)
   .openapi(putUsersUsernameFollowRoute, putUsersUsernameFollowRouteHandler)

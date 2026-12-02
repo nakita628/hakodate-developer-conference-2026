@@ -121,9 +121,19 @@ export const PostTextSchema = z
   .trim()
   .min(1, { error: '本文を入力してください' })
   .max(280, { error: '本文は 280 文字以内で入力してください' })
+  .refine(
+    (value) =>
+      new Set(
+        Array.from(
+          value.matchAll(/(?<![A-Za-z0-9_@/.])@([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_])/gu),
+          (match) => (match[1] ?? '').toLowerCase(),
+        ),
+      ).size <= 10,
+    { message: 'メンションは 10 人までにしてください' },
+  )
   .openapi({
     description:
-      '投稿の本文（1〜280 文字）。前後の空白は除く。本文なしで画像だけを投稿するときは、項目ごと省略する。',
+      '投稿の本文（1〜280 文字）。前後の空白は除く。本文なしで画像だけを投稿するときは、項目ごと省略する。\nメンション（`@ユーザー名`）は 10 人まで。',
   })
   .openapi('PostText')
 
@@ -728,6 +738,49 @@ export const NotFoundProblemSchema = z
   })
   .openapi('NotFoundProblem')
 
+export const UsernamePrefixSchema = z
+  .string({ error: '検索語は 15 文字以内の英数字とアンダースコアで入力してください' })
+  .regex(/^[a-zA-Z0-9_]{1,15}$/, {
+    error: '検索語は 15 文字以内の英数字とアンダースコアで入力してください',
+  })
+  .max(15, { error: '検索語は 15 文字以内の英数字とアンダースコアで入力してください' })
+  .brand<'UsernamePrefix'>()
+  .openapi({
+    description:
+      'ユーザー名の補完に使う検索語。ユーザー名の先頭の何文字か（`@al` まで打ったときの `al`）。\n使える文字と長さは username と同じ。大文字・小文字は区別しない。',
+  })
+  .openapi('UsernamePrefix')
+
+export const UserSummarySchema = z
+  .object({
+    id: UserIdSchema.openapi({ description: 'ユーザー ID' }),
+    username: UsernameSchema.openapi({ description: 'ユーザー名' }),
+    fullName: z.string().openapi({ description: '表示名' }),
+    profileImg: z
+      .string()
+      .nullable()
+      .openapi({ description: 'プロフィール画像の配信 URL（`/api/media/…`。未設定なら null）' }),
+  })
+  .readonly()
+  .openapi({
+    required: ['id', 'username', 'fullName', 'profileImg'],
+    description:
+      '投稿に埋め込む軽量なユーザー表現。\nエッジのペイロードを小さく保つため、フォロワー一覧のような重いデータは意図的に含めない。',
+    example: {
+      id: 'kx9a2b3c4d5e6f7g8h9i0j1k',
+      username: 'alice',
+      fullName: 'Alice',
+      profileImg: '/api/media/avatars/kx9a2b3c4d5e6f7g8h9i0j1k',
+    },
+  })
+  .openapi('UserSummary')
+
+export const UserSummaryListSchema = z
+  .array(UserSummarySchema)
+  .readonly()
+  .openapi({ description: 'ユーザーの概要の一覧（ユーザー名の補完の候補・投稿のメンションなど）' })
+  .openapi('UserSummaryList')
+
 export const UserProfileSchema = z
   .object({
     id: UserIdSchema.openapi({ description: 'ユーザー ID' }),
@@ -791,27 +844,6 @@ export const UserProfileListSchema = z
   .openapi({ description: 'プロフィール一覧（おすすめユーザーなど）' })
   .openapi('UserProfileList')
 
-export const DeleteMeRequestSchema = z
-  .object({
-    currentPassword: PasswordSchema.openapi({ description: '現在のパスワード' }),
-    secondFactorCode: SecondFactorCodeSchema.openapi({
-      description: '2 段階認証のコード（6 桁かリカバリーコード）',
-    }),
-  })
-  .readonly()
-  .openapi({
-    required: ['currentPassword', 'secondFactorCode'],
-    description:
-      'アカウント削除のための再認証。破壊的で取り消せないので、現在のパスワードと 2 段階認証のコードを必須にする（JSON）。',
-    example: { currentPassword: 'secret123', secondFactorCode: '123456' },
-  })
-  .openapi('DeleteMeRequest')
-
-export const FeedTypeSchema = z
-  .enum(['all', 'following'])
-  .openapi({ description: '投稿一覧のフィードの種類。' })
-  .openapi('FeedType')
-
 export const CursorSchema = z
   .string()
   .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}\+00:00_[a-z0-9]+$/)
@@ -834,35 +866,49 @@ export const RowsSchema = z.coerce
   })
   .openapi('Rows')
 
+export const UserProfilePageSchema = z
+  .object({
+    items: UserProfileListSchema.openapi({
+      description: 'このページのユーザー（フォローした日時の新しい順）',
+    }),
+    nextCursor: CursorSchema.nullable().openapi({
+      description: '次のページのカーソル。もうなければ null',
+    }),
+  })
+  .readonly()
+  .openapi({
+    required: ['items', 'nextCursor'],
+    description: 'プロフィール一覧の 1 ページ（フォロー中・フォロワーの一覧）。',
+    example: { items: [], nextCursor: null },
+  })
+  .openapi('UserProfilePage')
+
+export const DeleteMeRequestSchema = z
+  .object({
+    currentPassword: PasswordSchema.openapi({ description: '現在のパスワード' }),
+    secondFactorCode: SecondFactorCodeSchema.openapi({
+      description: '2 段階認証のコード（6 桁かリカバリーコード）',
+    }),
+  })
+  .readonly()
+  .openapi({
+    required: ['currentPassword', 'secondFactorCode'],
+    description:
+      'アカウント削除のための再認証。破壊的で取り消せないので、現在のパスワードと 2 段階認証のコードを必須にする（JSON）。',
+    example: { currentPassword: 'secret123', secondFactorCode: '123456' },
+  })
+  .openapi('DeleteMeRequest')
+
+export const FeedTypeSchema = z
+  .enum(['all', 'following'])
+  .openapi({ description: '投稿一覧のフィードの種類。' })
+  .openapi('FeedType')
+
 export const PostIdSchema = z
   .cuid2({ error: '投稿 ID の形式が正しくありません' })
   .brand<'PostId'>()
   .openapi({ description: '投稿 ID（サーバー発行の cuid2、英数字 24 文字）。' })
   .openapi('PostId')
-
-export const UserSummarySchema = z
-  .object({
-    id: UserIdSchema.openapi({ description: 'ユーザー ID' }),
-    username: UsernameSchema.openapi({ description: 'ユーザー名' }),
-    fullName: z.string().openapi({ description: '表示名' }),
-    profileImg: z
-      .string()
-      .nullable()
-      .openapi({ description: 'プロフィール画像の配信 URL（`/api/media/…`。未設定なら null）' }),
-  })
-  .readonly()
-  .openapi({
-    required: ['id', 'username', 'fullName', 'profileImg'],
-    description:
-      '投稿に埋め込む軽量なユーザー表現。\nエッジのペイロードを小さく保つため、フォロワー一覧のような重いデータは意図的に含めない。',
-    example: {
-      id: 'kx9a2b3c4d5e6f7g8h9i0j1k',
-      username: 'alice',
-      fullName: 'Alice',
-      profileImg: '/api/media/avatars/kx9a2b3c4d5e6f7g8h9i0j1k',
-    },
-  })
-  .openapi('UserSummary')
 
 export const PostSchema = z
   .object({
@@ -879,6 +925,10 @@ export const PostSchema = z
       description:
         'このフィード項目をリポストしたユーザー（リポスト由来の項目のときだけ。元の投稿では省略）',
     }),
+    mentions: UserSummaryListSchema.openapi({
+      description:
+        '本文でメンションされたユーザー（`@ユーザー名`。投稿したときに実在したユーザーだけ）。なければ空配列。\n画面は、本文の `@ユーザー名` のうちここにあるものだけをプロフィールへのリンクにする。',
+    }),
     createdAt: z
       .date()
       .transform((date) => date.toISOString())
@@ -890,7 +940,7 @@ export const PostSchema = z
   })
   .readonly()
   .openapi({
-    required: ['id', 'author', 'repostCount', 'reposted', 'createdAt', 'updatedAt'],
+    required: ['id', 'author', 'repostCount', 'reposted', 'mentions', 'createdAt', 'updatedAt'],
     description: '投稿（レスポンス表現）。',
     example: {
       id: 'po9a2b3c4d5e6f7g8h9i0j1k',
@@ -904,6 +954,7 @@ export const PostSchema = z
       },
       repostCount: 3,
       reposted: false,
+      mentions: [],
       createdAt: '2024-01-01T00:00:00.000Z',
       updatedAt: '2024-01-01T00:00:00.000Z',
     },
@@ -966,18 +1017,34 @@ export const NotificationIdSchema = z
   .openapi('NotificationId')
 
 export const NotificationTypeSchema = z
-  .literal('follow')
+  .enum(['follow', 'mention'])
   .openapi({
     description: '通知の種類。schema.prisma の enum NotificationType と同じ値にそろえる。',
   })
   .openapi('NotificationType')
 
+export const NotificationPostSchema = z
+  .object({
+    id: PostIdSchema.openapi({ description: '投稿 ID' }),
+    text: z.string().exactOptional().openapi({ description: '本文' }),
+  })
+  .readonly()
+  .openapi({
+    required: ['id'],
+    description: '通知のもとになった投稿の抜粋（メンションされた投稿）。',
+    example: { id: 'po9a2b3c4d5e6f7g8h9i0j1k', text: '@alice こんにちは！' },
+  })
+  .openapi('NotificationPost')
+
 export const NotificationSchema = z
   .object({
     id: NotificationIdSchema.openapi({ description: '通知 ID' }),
-    type: NotificationTypeSchema.openapi({ description: '種類（follow）' }),
+    type: NotificationTypeSchema.openapi({ description: '種類（follow / mention）' }),
     read: z.boolean().openapi({ description: '既読フラグ' }),
     from: UserSummarySchema.openapi({ description: '通知を発生させたユーザー' }),
+    post: NotificationPostSchema.exactOptional().openapi({
+      description: '通知のもとになった投稿（mention のときだけ。follow では省略）',
+    }),
     createdAt: z
       .date()
       .transform((date) => date.toISOString())
@@ -1458,6 +1525,52 @@ export const getAuthMeRoute = createRoute({
   },
 } as const)
 
+export const getUsersRoute = createRoute({
+  method: 'get',
+  path: '/users',
+  tags: ['users'],
+  description:
+    'ユーザー名の先頭が q に一致するユーザーを、ユーザー名の順に 8 人まで返す（大文字・小文字は区別しない）。認証必須。\n投稿フォームで `@` に続けて打った文字から、メンションの候補を出すのに使う。一致するユーザーがいなければ空配列。',
+  operationId: 'readUsers',
+  request: {
+    query: z.object({
+      q: UsernamePrefixSchema.openapi({
+        param: {
+          name: 'q',
+          in: 'query',
+          required: true,
+          description: 'ユーザー名の先頭の文字（`@al` まで打ったときの `al`）',
+          schema: { $ref: '#/components/schemas/usernamePrefix' },
+          explode: false,
+        },
+      }),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'The request has succeeded.',
+      content: { 'application/json': { schema: UserSummaryListSchema } },
+    },
+    401: {
+      description: '401 Unauthorized（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: UnauthorizedProblemSchema } },
+    },
+    422: {
+      description:
+        '422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す',
+      content: { 'application/problem+json': { schema: ValidationProblemSchema } },
+    },
+    500: {
+      description: '500 Internal Server Error（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: InternalServerProblemSchema } },
+    },
+    503: {
+      description: '503 Service Unavailable（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: ServiceUnavailableProblemSchema } },
+    },
+  },
+} as const)
+
 export const getUsersSuggestedRoute = createRoute({
   method: 'get',
   path: '/users/suggested',
@@ -1507,6 +1620,148 @@ export const getUsersUsernameRoute = createRoute({
     200: {
       description: 'The request has succeeded.',
       content: { 'application/json': { schema: UserProfileSchema } },
+    },
+    401: {
+      description: '401 Unauthorized（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: UnauthorizedProblemSchema } },
+    },
+    404: {
+      description: '404 Not Found（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: NotFoundProblemSchema } },
+    },
+    422: {
+      description:
+        '422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す',
+      content: { 'application/problem+json': { schema: ValidationProblemSchema } },
+    },
+    500: {
+      description: '500 Internal Server Error（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: InternalServerProblemSchema } },
+    },
+    503: {
+      description: '503 Service Unavailable（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: ServiceUnavailableProblemSchema } },
+    },
+  },
+} as const)
+
+export const getUsersUsernameFollowersRoute = createRoute({
+  method: 'get',
+  path: '/users/{username}/followers',
+  tags: ['users'],
+  description:
+    'このユーザーをフォローしているユーザー（フォロワー）の一覧。フォローした日時の新しい順、ページング。認証必須。\n各ユーザーの isFollowing は、閲覧者がそのユーザーをフォローしているか。\n`x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。',
+  operationId: 'readFollowers',
+  request: {
+    params: z.object({
+      username: UsernameSchema.openapi({
+        param: {
+          name: 'username',
+          in: 'path',
+          required: true,
+          description: 'フォロワーを一覧するユーザーのユーザー名',
+          schema: { $ref: '#/components/schemas/username' },
+        },
+      }),
+    }),
+    query: z.object({
+      cursor: CursorSchema.openapi({
+        param: {
+          name: 'cursor',
+          in: 'query',
+          required: false,
+          description: '前のページの `nextCursor`（省略すると先頭から）',
+          schema: { $ref: '#/components/schemas/cursor' },
+          explode: false,
+        },
+      }).exactOptional(),
+      rows: RowsSchema.openapi({
+        param: {
+          name: 'rows',
+          in: 'query',
+          required: true,
+          description: '1 ページの件数（1〜50）',
+          schema: { $ref: '#/components/schemas/rows' },
+          explode: false,
+        },
+      }),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'The request has succeeded.',
+      content: { 'application/json': { schema: UserProfilePageSchema } },
+    },
+    401: {
+      description: '401 Unauthorized（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: UnauthorizedProblemSchema } },
+    },
+    404: {
+      description: '404 Not Found（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: NotFoundProblemSchema } },
+    },
+    422: {
+      description:
+        '422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す',
+      content: { 'application/problem+json': { schema: ValidationProblemSchema } },
+    },
+    500: {
+      description: '500 Internal Server Error（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: InternalServerProblemSchema } },
+    },
+    503: {
+      description: '503 Service Unavailable（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: ServiceUnavailableProblemSchema } },
+    },
+  },
+} as const)
+
+export const getUsersUsernameFollowingRoute = createRoute({
+  method: 'get',
+  path: '/users/{username}/following',
+  tags: ['users'],
+  description:
+    'このユーザーがフォローしているユーザー（フォロー中）の一覧。フォローした日時の新しい順、ページング。認証必須。\n各ユーザーの isFollowing は、閲覧者がそのユーザーをフォローしているか。\n`x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。',
+  operationId: 'readFollowing',
+  request: {
+    params: z.object({
+      username: UsernameSchema.openapi({
+        param: {
+          name: 'username',
+          in: 'path',
+          required: true,
+          description: 'フォロー中を一覧するユーザーのユーザー名',
+          schema: { $ref: '#/components/schemas/username' },
+        },
+      }),
+    }),
+    query: z.object({
+      cursor: CursorSchema.openapi({
+        param: {
+          name: 'cursor',
+          in: 'query',
+          required: false,
+          description: '前のページの `nextCursor`（省略すると先頭から）',
+          schema: { $ref: '#/components/schemas/cursor' },
+          explode: false,
+        },
+      }).exactOptional(),
+      rows: RowsSchema.openapi({
+        param: {
+          name: 'rows',
+          in: 'query',
+          required: true,
+          description: '1 ページの件数（1〜50）',
+          schema: { $ref: '#/components/schemas/rows' },
+          explode: false,
+        },
+      }),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'The request has succeeded.',
+      content: { 'application/json': { schema: UserProfilePageSchema } },
     },
     401: {
       description: '401 Unauthorized（`application/problem+json`）',
@@ -1826,7 +2081,8 @@ export const postPostsRoute = createRoute({
   method: 'post',
   path: '/posts',
   tags: ['posts'],
-  description: '投稿を作成する。認証必須。text か img のどちらかが必要（なければ 400）。',
+  description:
+    '投稿を作成する。認証必須。text か img のどちらかが必要（なければ 400）。\n本文の `@ユーザー名` のうち実在するユーザーをメンションとして記録し、自分以外には通知を送る。\nメンションが 10 人を超える本文は 422。',
   operationId: 'createPost',
   request: {
     body: {

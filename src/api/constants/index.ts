@@ -64,3 +64,8 @@ export const LINK_PREVIEW_MAX_REDIRECTS = 5 as const
 export const LINK_PREVIEW_USER_AGENT = 'XBot/1.0 (+link-preview)' as const
 /** リンクプレビューをキャッシュ（Cache API）に残す秒数。1 日。OGP はめったに変わらない。 */
 export const LINK_PREVIEW_CACHE_TTL_SEC = 60 * 60 * 24
+/**
+ * ユーザー名の補完（`GET /users?q=`）で返す候補の最大数。投稿フォームの下に並べて選ぶ一覧なので、
+ * 画面に収まる数にする。
+ */
+export const USER_SEARCH_LIMIT = 8 as const

@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import toast from 'react-hot-toast'
-import { FaTrash, FaUser } from 'react-icons/fa'
+import { FaAt, FaTrash, FaUser } from 'react-icons/fa'
 
 import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
@@ -45,8 +45,9 @@ export const notificationsPagination = {
 } as const
 
 /**
- * `/notifications` の通知一覧。「〜さんにフォローされました」を新しい順に並べ、各行から相手の
- * プロフィールへ移動できる。0 件なら「通知はありません」を表示する。
+ * `/notifications` の通知一覧。「〜さんにフォローされました」と「〜さんにメンションされました」
+ * （メンションされたポストの本文を 2 行まで添える）を新しい順に並べ、各行から相手のプロフィールへ移動できる。
+ * 0 件なら「通知はありません」を表示する。
  *
  * - データ: `useSuspenseInfiniteNotifications({ query: {} }, notificationsPagination)`（`GET /api/notifications`）。
  *   キーは `['notifications', '/notifications', 'infinite', { query: {} }]` で、ルートの loader と同じなので
@@ -145,16 +146,31 @@ export function NotificationList() {
       <ul>
         {notifications.map((n) => (
           <li key={n.id} className="flex items-center gap-2 border-b border-gray-700 p-4">
-            <FaUser aria-hidden="true" className="h-7 w-7 text-sky-500" />
+            {n.type === 'mention' ? (
+              <FaAt aria-hidden="true" className="h-7 w-7 shrink-0 text-sky-500" />
+            ) : (
+              <FaUser aria-hidden="true" className="h-7 w-7 shrink-0 text-sky-500" />
+            )}
             <Link
               to="/profile/$username"
               params={{ username: n.from.username }}
-              className="flex items-center gap-2"
+              className="flex min-w-0 items-center gap-2"
             >
-              <Avatar src={n.from.profileImg} className="h-8 w-8" />
-              <div className="flex gap-1">
-                <span className="font-bold">@{n.from.username}</span>
-                <span>さんにフォローされました</span>
+              <Avatar src={n.from.profileImg} className="h-8 w-8 shrink-0" />
+              <div className="flex min-w-0 flex-col">
+                <div className="flex gap-1">
+                  <span className="font-bold">@{n.from.username}</span>
+                  <span>
+                    {n.type === 'mention'
+                      ? 'さんにメンションされました'
+                      : 'さんにフォローされました'}
+                  </span>
+                </div>
+                {n.post?.text !== undefined && (
+                  <p className="line-clamp-2 text-sm [overflow-wrap:anywhere] text-gray-500">
+                    {n.post.text}
+                  </p>
+                )}
               </div>
             </Link>
           </li>

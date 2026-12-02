@@ -39,6 +39,19 @@ const MakePostsInput = z
           .array(z.object({ postId: z.string(), count: z.number() }).readonly())
           .readonly(),
         repostedPostIds: z.array(z.object({ postId: z.string() }).readonly()).readonly(),
+        mentions: z
+          .array(
+            z
+              .object({
+                postId: z.string(),
+                id: z.string(),
+                username: z.string(),
+                fullName: z.string(),
+                profileImg: z.string().nullable(),
+              })
+              .readonly(),
+          )
+          .readonly(),
       })
       .readonly()
       .meta({
@@ -55,13 +68,17 @@ const MakePostsInput = z
           ],
           repostCounts: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8', count: 3 }],
           repostedPostIds: [],
+          mentions: [],
         },
       }),
   })
   .readonly()
   .meta({
     description: '投稿一覧を組み立てる入力',
-    example: { posts: [], postParts: { authors: [], repostCounts: [], repostedPostIds: [] } },
+    example: {
+      posts: [],
+      postParts: { authors: [], repostCounts: [], repostedPostIds: [], mentions: [] },
+    },
   })
 
 /**
@@ -79,10 +96,11 @@ const MakePostsInput = z
  * - img は配信 URL（`/api/media/...`）に変換する
  * - repostCount は repostCounts にない投稿なら 0、reposted は閲覧者がリポスト済みなら true
  * - repostedBy はリポスト経由で並んだ行（repostedById がある行）にだけ付く
+ * - mentions はその投稿でメンションされたユーザー（postParts.mentions の順のまま。なければ空配列）
  *
  * @param input.posts - 投稿の行（readPosts / readPostsByAuthor / readFollowingPosts などの結果）
  * @param input.postParts - authors（投稿者とリポストした人）/ repostCounts（投稿ごとのリポスト数）/
- *   repostedPostIds（閲覧者がリポスト済みの投稿 ID）
+ *   repostedPostIds（閲覧者がリポスト済みの投稿 ID）/ mentions（投稿ごとの、メンションされたユーザー）
  * @returns レスポンス用の投稿の配列（入力の順を保つ。投稿者を解決できない行は除く）
  *
  * @example
@@ -103,6 +121,7 @@ const MakePostsInput = z
  *     authors: [{ id: 'tz4a98xxat96iws9zmbrgj3a', username: 'alice', fullName: 'Alice', profileImg: null }],
  *     repostCounts: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8', count: 3 }],
  *     repostedPostIds: [],
+ *     mentions: [],
  *   },
  * })
  * // => [{
@@ -111,6 +130,7 @@ const MakePostsInput = z
  * //   author: { id: 'tz4a98xxat96iws9zmbrgj3a', username: 'alice', fullName: 'Alice', profileImg: null },
  * //   repostCount: 3,
  * //   reposted: false,
+ * //   mentions: [],
  * //   createdAt: Date(2026-01-15T09:30:00.000Z),
  * //   updatedAt: Date(2026-01-15T09:30:00.000Z),
  * // }]
@@ -123,6 +143,7 @@ export function makePosts(input: z.infer<typeof MakePostsInput>) {
     postParts.repostCounts.map((repost) => [repost.postId, repost.count] as const),
   )
   const repostedPostIds = new Set(postParts.repostedPostIds.map((repost) => repost.postId))
+  const mentionsByPostId = Map.groupBy(postParts.mentions, (mention) => mention.postId)
   return posts.flatMap((post) => {
     const author = authorById.get(post.authorId)
     if (author === undefined) return [] as const
@@ -136,6 +157,9 @@ export function makePosts(input: z.infer<typeof MakePostsInput>) {
         repostCount: repostCountByPostId.get(post.id) ?? 0,
         reposted: repostedPostIds.has(post.id),
         ...(repostedBy !== undefined ? { repostedBy: UserDomain.makeUserSummary(repostedBy) } : {}),
+        mentions: (mentionsByPostId.get(post.id) ?? []).map((mention) =>
+          UserDomain.makeUserSummary(mention),
+        ),
         createdAt: post.createdAt,
         updatedAt: post.updatedAt,
       },
@@ -184,6 +208,19 @@ const MakePostInput = z
           .array(z.object({ postId: z.string(), count: z.number() }).readonly())
           .readonly(),
         repostedPostIds: z.array(z.object({ postId: z.string() }).readonly()).readonly(),
+        mentions: z
+          .array(
+            z
+              .object({
+                postId: z.string(),
+                id: z.string(),
+                username: z.string(),
+                fullName: z.string(),
+                profileImg: z.string().nullable(),
+              })
+              .readonly(),
+          )
+          .readonly(),
       })
       .readonly()
       .meta({
@@ -200,6 +237,7 @@ const MakePostInput = z
           ],
           repostCounts: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8', count: 3 }],
           repostedPostIds: [],
+          mentions: [],
         },
       }),
   })
@@ -232,10 +270,11 @@ const MakePostInput = z
  *     authors: [{ id: 'tz4a98xxat96iws9zmbrgj3a', username: 'alice', fullName: 'Alice', profileImg: null }],
  *     repostCounts: [],
  *     repostedPostIds: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8' }],
+ *     mentions: [],
  *   },
  * })
  * // => { id: 'k9x2m4p7q1r8s3t6u0v5w2y8', img: '/api/media/posts/k9x2m4p7q1r8s3t6u0v5w2y8',
- * //      author: { ... }, repostCount: 0, reposted: true, createdAt: Date(...), updatedAt: Date(...) }
+ * //      author: { ... }, repostCount: 0, reposted: true, mentions: [], createdAt: Date(...), updatedAt: Date(...) }
  * //    （text が null なので text キーはない）
  * ```
  */
@@ -279,4 +318,41 @@ const IsPostAuthorInput = z
  */
 export function isPostAuthor(input: z.infer<typeof IsPostAuthorInput>) {
   return input.authorId === input.userId
+}
+
+const ParseMentionsInput = z
+  .object({
+    text: z.string().meta({
+      description: '投稿の本文。',
+      example: '@alice @Bob こんにちは！',
+    }),
+  })
+  .readonly()
+  .meta({
+    description: '本文からメンションを読み取る入力',
+    example: { text: '@alice @Bob こんにちは！' },
+  })
+
+/**
+ * 本文に書かれたメンション（`@ユーザー名`）を読み取り、小文字にしたユーザー名（users.usernameKey と同じ形）の
+ * 一覧にする。D1 には触れない純粋関数。実在するユーザーかどうかは見ない（usecase が usernameKey で引く）。
+ *
+ * - `@` の直後の英数字とアンダースコア 1〜15 文字をユーザー名として読む。16 文字以上続くものはユーザー名ではないので読まない
+ * - `@` の直前が英数字・アンダースコア・`@`・`/`・`.` のものは読まない（メールアドレスや URL の一部）
+ * - 同じユーザーは 1 回だけ（大文字・小文字は区別しない）。本文に出てきた順
+ * - 10 人を超える本文は、入口の検証（main.tsp の mentionLimitRefine。読み方はここと同じ）が 422 で弾くので届かない。
+ *   それでも createMentions が D1 のパラメータ上限（100 個）を超えないよう、ここでも先頭の 10 人で切る
+ *
+ * @param input.text - 投稿の本文
+ * @returns 小文字にしたユーザー名の配列（出てきた順、重複なし、10 件まで）。メンションがなければ空配列
+ *
+ * @example
+ * ```ts
+ * parseMentions({ text: '@alice @Bob こんにちは！ @ALICE' }) // => ['alice', 'bob']
+ * parseMentions({ text: 'mail@example.com https://example.com/@alice' }) // => []
+ * ```
+ */
+export function parseMentions(input: z.infer<typeof ParseMentionsInput>) {
+  const matches = input.text.matchAll(/(?<![A-Za-z0-9_@/.])@([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_])/gu)
+  return [...new Set(Array.from(matches, (match) => (match[1] ?? '').toLowerCase()))].slice(0, 10)
 }
