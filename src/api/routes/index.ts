@@ -196,35 +196,6 @@ export const ConflictProblemSchema = z
   })
   .openapi('ConflictProblem')
 
-export const TooManyRequestsProblemSchema = z
-  .object({
-    type: z
-      .literal('/problems/too-many-requests')
-      .openapi({
-        description: 'problem type の識別子（API のベース URI を基準に解決する相対 URI 参照）',
-      }),
-    title: z.literal('Too Many Requests').openapi({ description: 'problem type の短い要約' }),
-    status: z
-      .literal(429)
-      .openapi({ description: 'HTTP ステータスコード（RFC 9457 に従い本文にも記載）' }),
-    detail: z.string().openapi({ description: 'この発生に固有の説明' }),
-    instance: z.string().openapi({ description: 'この発生を識別する URI 参照（リクエストパス）' }),
-  })
-  .readonly()
-  .openapi({
-    required: ['type', 'title', 'status', 'detail', 'instance'],
-    description:
-      '短い時間に同じ操作を繰り返しすぎたときの RFC 9457 Problem Details（ログインの総当たり・リンクプレビューの連打）。',
-    example: {
-      type: '/problems/too-many-requests',
-      title: 'Too Many Requests',
-      status: 429,
-      detail: '試行が多すぎます。しばらく待ってから再度お試しください。',
-      instance: '/api/auth/login',
-    },
-  })
-  .openapi('TooManyRequestsProblem')
-
 export const FieldErrorSchema = z
   .object({
     field: z.string().openapi({ description: 'エラーが起きた項目のドット区切りパス' }),
@@ -276,6 +247,35 @@ export const ValidationProblemSchema = z
     },
   })
   .openapi('ValidationProblem')
+
+export const TooManyRequestsProblemSchema = z
+  .object({
+    type: z
+      .literal('/problems/too-many-requests')
+      .openapi({
+        description: 'problem type の識別子（API のベース URI を基準に解決する相対 URI 参照）',
+      }),
+    title: z.literal('Too Many Requests').openapi({ description: 'problem type の短い要約' }),
+    status: z
+      .literal(429)
+      .openapi({ description: 'HTTP ステータスコード（RFC 9457 に従い本文にも記載）' }),
+    detail: z.string().openapi({ description: 'この発生に固有の説明' }),
+    instance: z.string().openapi({ description: 'この発生を識別する URI 参照（リクエストパス）' }),
+  })
+  .readonly()
+  .openapi({
+    required: ['type', 'title', 'status', 'detail', 'instance'],
+    description:
+      '短い時間に同じ操作を繰り返しすぎたときの RFC 9457 Problem Details（ログインの総当たり・リンクプレビューの連打）。',
+    example: {
+      type: '/problems/too-many-requests',
+      title: 'Too Many Requests',
+      status: 429,
+      detail: '試行が多すぎます。しばらく待ってから再度お試しください。',
+      instance: '/api/auth/login',
+    },
+  })
+  .openapi('TooManyRequestsProblem')
 
 export const InternalServerProblemSchema = z
   .object({

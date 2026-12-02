@@ -979,6 +979,72 @@ const standardErrorResponses = defineRule()({
   },
 })
 
+/**
+ * レスポンスの 1 つ分のステータスコード。`@statusCode` がなければ HTTP ライブラリと同じく
+ * モデルは 200、`void` は 204 とみなす。`extends` した親モデルの `@statusCode` も見る。
+ */
+function responseStatusCode(type: Type): number | undefined {
+  if (type.kind === 'Intrinsic' && type.name === 'void') {
+    return 204
+  }
+  if (type.kind !== 'Model') {
+    return undefined
+  }
+  for (let model: Model | undefined = type; model !== undefined; model = model.baseModel) {
+    for (const property of model.properties.values()) {
+      if (hasDecorator(property, 'statusCode') && property.type.kind === 'Number') {
+        return property.type.value
+      }
+    }
+  }
+  return 200
+}
+
+/**
+ * op の戻り値のレスポンスは、ステータスコードの小さい順（2xx → 3xx → 4xx → 5xx）に並べる。
+ * spec を上から読むと成功から失敗の順になり、生成される routes / api.md の並びもそろう。
+ *
+ * NG:
+ * ```tsp
+ * op create(@body body: CreatePostRequest):
+ *   | Post
+ *   | TooManyRequestsProblemResponse
+ *   | ValidationProblemResponse
+ *   | InternalServerProblemResponse;
+ * ```
+ *
+ * OK:
+ * ```tsp
+ * op create(@body body: CreatePostRequest):
+ *   | Post
+ *   | ValidationProblemResponse
+ *   | TooManyRequestsProblemResponse
+ *   | InternalServerProblemResponse;
+ * ```
+ */
+const responseStatusOrder = defineRule()({
+  name: 'response-status-order',
+  description:
+    'Requires the responses of an operation to be listed in ascending status code order.',
+  category: 'responses',
+  defaults: {},
+  run({ analysis, report }) {
+    for (const operation of analysis.operations) {
+      const codes = unwrapUnion(operation.returnType).flatMap((type) => {
+        const code = responseStatusCode(type)
+        return code === undefined ? [] : [code]
+      })
+      const sorted = codes.toSorted((a, b) => a - b)
+      if (codes.some((code, index) => code !== sorted[index])) {
+        report(
+          operation,
+          `Responses of ${operation.name}() are listed as ${codes.join(', ')}. List them in ascending status code order (${sorted.join(', ')}): 2xx, then 3xx, 4xx and 5xx.`,
+        )
+      }
+    }
+  },
+})
+
 export default defineConfig({
   extends: ['recommended'],
   // 組み込みルール（チェックリストの各区分）はすべて error。今の main.tsp は全部守っているので、
@@ -1009,6 +1075,7 @@ export default defineConfig({
     noDeepInlineModel,
     inputStringMaxLength,
     standardErrorResponses,
+    responseStatusOrder,
   ],
   rules: {
     // 公開済みの版を持たないので、baseline と比べる互換性チェックはしない。
@@ -1057,5 +1124,6 @@ export default defineConfig({
     'no-deep-inline-model': 'error',
     'input-string-max-length': 'error',
     'standard-error-responses': 'error',
+    'response-status-order': 'error',
   },
 })

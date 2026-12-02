@@ -991,8 +991,8 @@ namespace Auth {
         @body body: TwoFactorChallenge;
       }
     | ConflictProblemResponse
-    | TooManyRequestsProblemResponse
     | ValidationProblemResponse
+    | TooManyRequestsProblemResponse
     | InternalServerProblemResponse
     | ServiceUnavailableProblemResponse;
 
@@ -1011,8 +1011,8 @@ namespace Auth {
         @body body: TwoFactorChallenge;
       }
     | UnauthorizedProblemResponse
-    | TooManyRequestsProblemResponse
     | ValidationProblemResponse
+    | TooManyRequestsProblemResponse
     | InternalServerProblemResponse
     | ServiceUnavailableProblemResponse;
 
@@ -1056,8 +1056,8 @@ namespace Auth {
     | TotpEnrollment
     | BadRequestProblemResponse
     | UnauthorizedProblemResponse
-    | TooManyRequestsProblemResponse
     | ValidationProblemResponse
+    | TooManyRequestsProblemResponse
     | InternalServerProblemResponse
     | ServiceUnavailableProblemResponse;
 
@@ -1074,8 +1074,8 @@ namespace Auth {
   op verifyTotp(@body body: VerifyTotpRequest):
     | AuthUser
     | UnauthorizedProblemResponse
-    | TooManyRequestsProblemResponse
     | ValidationProblemResponse
+    | TooManyRequestsProblemResponse
     | InternalServerProblemResponse
     | ServiceUnavailableProblemResponse;
 
@@ -1092,8 +1092,8 @@ namespace Auth {
     | RecoveryCodes
     | UnauthorizedProblemResponse
     | ReauthenticationProblemResponse
-    | TooManyRequestsProblemResponse
     | ValidationProblemResponse
+    | TooManyRequestsProblemResponse
     | InternalServerProblemResponse
     | ServiceUnavailableProblemResponse;
 
@@ -1196,9 +1196,9 @@ namespace Users {
     | BadRequestProblemResponse
     | UnauthorizedProblemResponse
     | ReauthenticationProblemResponse
-    | TooManyRequestsProblemResponse
     | NotFoundProblemResponse
     | ValidationProblemResponse
+    | TooManyRequestsProblemResponse
     | InternalServerProblemResponse
     | ServiceUnavailableProblemResponse;
 
@@ -1220,9 +1220,9 @@ namespace Users {
       }
     | UnauthorizedProblemResponse
     | ReauthenticationProblemResponse
-    | TooManyRequestsProblemResponse
     | NotFoundProblemResponse
     | ValidationProblemResponse
+    | TooManyRequestsProblemResponse
     | InternalServerProblemResponse
     | ServiceUnavailableProblemResponse;
 
@@ -1334,8 +1334,8 @@ namespace Posts {
         @statusCode statusCode: 201;
         @body body: Post;
       }
-    | UnauthorizedProblemResponse
     | BadRequestProblemResponse
+    | UnauthorizedProblemResponse
     | NotFoundProblemResponse
     | ValidationProblemResponse
     | InternalServerProblemResponse
@@ -1541,9 +1541,9 @@ namespace LinkPreviewApi {
     url: string,
   ):
     | LinkPreview
-    | UnauthorizedProblemResponse
     | BadRequestProblemResponse
-    | TooManyRequestsProblemResponse
+    | UnauthorizedProblemResponse
     | ValidationProblemResponse
+    | TooManyRequestsProblemResponse
     | InternalServerProblemResponse;
 }

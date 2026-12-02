@@ -3350,43 +3350,6 @@ SessionCookieAuth
 |title|Conflict|
 |status|409|
 
-<h2 id="tocS_TooManyRequestsProblem">TooManyRequestsProblem</h2>
-<!-- backwards compatibility -->
-<a id="schematoomanyrequestsproblem"></a>
-<a id="schema_TooManyRequestsProblem"></a>
-<a id="tocStoomanyrequestsproblem"></a>
-<a id="tocstoomanyrequestsproblem"></a>
-
-```json
-{
-  "type": "/problems/too-many-requests",
-  "title": "Too Many Requests",
-  "status": 429,
-  "detail": "試行が多すぎます。しばらく待ってから再度お試しください。",
-  "instance": "/api/auth/login"
-}
-```
-
-短い時間に同じ操作を繰り返しすぎたときの RFC 9457 Problem Details（ログインの総当たり・リンクプレビューの連打）。
-
-### Properties
-
-|Name|Type|Required|Restrictions|Description|
-|---|---|---|---|---|
-|type|string|true|none|problem type の識別子（API のベース URI を基準に解決する相対 URI 参照）|
-|title|string|true|none|problem type の短い要約|
-|status|number|true|none|HTTP ステータスコード（RFC 9457 に従い本文にも記載）|
-|detail|string|true|none|この発生に固有の説明|
-|instance|string|true|none|この発生を識別する URI 参照（リクエストパス）|
-
-#### Enumerated Values
-
-|Property|Value|
-|---|---|
-|type|/problems/too-many-requests|
-|title|Too Many Requests|
-|status|429|
-
 <h2 id="tocS_FieldError">FieldError</h2>
 <!-- backwards compatibility -->
 <a id="schemafielderror"></a>
@@ -3455,6 +3418,43 @@ OpenAPIHono の defaultHook が全ルートでこの形を返し、ハンドラ�
 |type|/problems/validation-failed|
 |title|Validation Failed|
 |status|422|
+
+<h2 id="tocS_TooManyRequestsProblem">TooManyRequestsProblem</h2>
+<!-- backwards compatibility -->
+<a id="schematoomanyrequestsproblem"></a>
+<a id="schema_TooManyRequestsProblem"></a>
+<a id="tocStoomanyrequestsproblem"></a>
+<a id="tocstoomanyrequestsproblem"></a>
+
+```json
+{
+  "type": "/problems/too-many-requests",
+  "title": "Too Many Requests",
+  "status": 429,
+  "detail": "試行が多すぎます。しばらく待ってから再度お試しください。",
+  "instance": "/api/auth/login"
+}
+```
+
+短い時間に同じ操作を繰り返しすぎたときの RFC 9457 Problem Details（ログインの総当たり・リンクプレビューの連打）。
+
+### Properties
+
+|Name|Type|Required|Restrictions|Description|
+|---|---|---|---|---|
+|type|string|true|none|problem type の識別子（API のベース URI を基準に解決する相対 URI 参照）|
+|title|string|true|none|problem type の短い要約|
+|status|number|true|none|HTTP ステータスコード（RFC 9457 に従い本文にも記載）|
+|detail|string|true|none|この発生に固有の説明|
+|instance|string|true|none|この発生を識別する URI 参照（リクエストパス）|
+
+#### Enumerated Values
+
+|Property|Value|
+|---|---|
+|type|/problems/too-many-requests|
+|title|Too Many Requests|
+|status|429|
 
 <h2 id="tocS_InternalServerProblem">InternalServerProblem</h2>
 <!-- backwards compatibility -->
