@@ -152,7 +152,7 @@ export const getUsersUsernameRouteHandler: RouteHandler<typeof getUsersUsernameR
  * `PATCH /users/me` ハンドラ。ログイン中ユーザー自身のプロフィール（multipart/form-data）を更新して返す。
  *
  * エラーの対応: BadRequestError → 400 / ReauthenticationError → 403（現在のパスワードか 2 段階認証のコードが違う。どちらかを field で返す）/
- * TooManyRequestsError → 429 / NotFoundError → 404 / StorageError → 503 / DatabaseError → 503。
+ * NotFoundError → 404 / TooManyRequestsError → 429 / StorageError → 503 / DatabaseError → 503。
  * エラーは RFC 9457 の problem document（`application/problem+json`）で返す。
  *
  * ```mermaid
@@ -256,6 +256,21 @@ export const patchUsersMeRouteHandler: RouteHandler<typeof patchUsersMeRoute, En
                 ),
               ),
             ),
+            Match.tag('NotFoundError', (error) =>
+              Effect.succeed(
+                c.json(
+                  {
+                    type: '/problems/not-found',
+                    title: 'Not Found',
+                    status: 404,
+                    detail: error.message,
+                    instance: c.req.path,
+                  } as const,
+                  404,
+                  { 'Content-Type': 'application/problem+json' },
+                ),
+              ),
+            ),
             Match.tag('TooManyRequestsError', (error) =>
               Effect.succeed(
                 c.json(
@@ -271,21 +286,6 @@ export const patchUsersMeRouteHandler: RouteHandler<typeof patchUsersMeRoute, En
                     'Content-Type': 'application/problem+json',
                     'Retry-After': String(error.retryAfterSec),
                   },
-                ),
-              ),
-            ),
-            Match.tag('NotFoundError', (error) =>
-              Effect.succeed(
-                c.json(
-                  {
-                    type: '/problems/not-found',
-                    title: 'Not Found',
-                    status: 404,
-                    detail: error.message,
-                    instance: c.req.path,
-                  } as const,
-                  404,
-                  { 'Content-Type': 'application/problem+json' },
                 ),
               ),
             ),
@@ -391,21 +391,6 @@ export const putUsersUsernameFollowRouteHandler: RouteHandler<
                 ),
               ),
             ),
-            Match.tag('ConflictError', (error) =>
-              Effect.succeed(
-                c.json(
-                  {
-                    type: '/problems/conflict',
-                    title: 'Conflict',
-                    status: 409,
-                    detail: error.message,
-                    instance: c.req.path,
-                  } as const,
-                  409,
-                  { 'Content-Type': 'application/problem+json' },
-                ),
-              ),
-            ),
             Match.tag('ForeignKeyConstraintError', () =>
               Effect.succeed(
                 c.json(
@@ -417,6 +402,21 @@ export const putUsersUsernameFollowRouteHandler: RouteHandler<
                     instance: c.req.path,
                   } as const,
                   404,
+                  { 'Content-Type': 'application/problem+json' },
+                ),
+              ),
+            ),
+            Match.tag('ConflictError', (error) =>
+              Effect.succeed(
+                c.json(
+                  {
+                    type: '/problems/conflict',
+                    title: 'Conflict',
+                    status: 409,
+                    detail: error.message,
+                    instance: c.req.path,
+                  } as const,
+                  409,
                   { 'Content-Type': 'application/problem+json' },
                 ),
               ),
@@ -526,8 +526,8 @@ export const deleteUsersUsernameFollowRouteHandler: RouteHandler<
 /**
  * `DELETE /users/me` ハンドラ。ログイン中ユーザー自身のアカウントを削除する。成功したら JWT の Cookie を消して 204 を返す。
  *
- * エラーの対応: ReauthenticationError → 403（現在のパスワードか 2 段階認証のコードが違う。どちらかを field で返す）/ TooManyRequestsError → 429 /
- * NotFoundError → 404 / DatabaseError → 503。
+ * エラーの対応: ReauthenticationError → 403（現在のパスワードか 2 段階認証のコードが違う。どちらかを field で返す）/ NotFoundError → 404 /
+ * TooManyRequestsError → 429 / DatabaseError → 503。
  * R2 の画像の削除は usecase がベストエフォートで行うので、StorageError は返らない。エラーは RFC 9457 の problem document（`application/problem+json`）で返す。
  *
  * ```mermaid
@@ -585,6 +585,21 @@ export const deleteUsersMeRouteHandler: RouteHandler<typeof deleteUsersMeRoute, 
               ),
             ),
           ),
+          Match.tag('NotFoundError', (error) =>
+            Effect.succeed(
+              c.json(
+                {
+                  type: '/problems/not-found',
+                  title: 'Not Found',
+                  status: 404,
+                  detail: error.message,
+                  instance: c.req.path,
+                } as const,
+                404,
+                { 'Content-Type': 'application/problem+json' },
+              ),
+            ),
+          ),
           Match.tag('TooManyRequestsError', (error) =>
             Effect.succeed(
               c.json(
@@ -600,21 +615,6 @@ export const deleteUsersMeRouteHandler: RouteHandler<typeof deleteUsersMeRoute, 
                   'Content-Type': 'application/problem+json',
                   'Retry-After': String(error.retryAfterSec),
                 },
-              ),
-            ),
-          ),
-          Match.tag('NotFoundError', (error) =>
-            Effect.succeed(
-              c.json(
-                {
-                  type: '/problems/not-found',
-                  title: 'Not Found',
-                  status: 404,
-                  detail: error.message,
-                  instance: c.req.path,
-                } as const,
-                404,
-                { 'Content-Type': 'application/problem+json' },
               ),
             ),
           ),

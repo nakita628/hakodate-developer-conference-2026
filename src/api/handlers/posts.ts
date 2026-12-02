@@ -207,23 +207,6 @@ export const postPostsRouteHandler: RouteHandler<typeof postPostsRoute, Env> = (
               ),
             ),
           ),
-          Match.tag('StorageError', (error) =>
-            Effect.logError('storage error', error.cause).pipe(
-              Effect.as(
-                c.json(
-                  {
-                    type: '/problems/service-unavailable',
-                    title: 'Service Unavailable',
-                    status: 503,
-                    detail: '一時的にサービスを利用できません。時間をおいて再度お試しください。',
-                    instance: c.req.path,
-                  } as const,
-                  503,
-                  { 'Content-Type': 'application/problem+json' },
-                ),
-              ),
-            ),
-          ),
           Match.tag('NotFoundError', (error) =>
             Effect.succeed(
               c.json(
@@ -254,6 +237,23 @@ export const postPostsRouteHandler: RouteHandler<typeof postPostsRoute, Env> = (
               ),
             ),
           ),
+          Match.tag('StorageError', (error) =>
+            Effect.logError('storage error', error.cause).pipe(
+              Effect.as(
+                c.json(
+                  {
+                    type: '/problems/service-unavailable',
+                    title: 'Service Unavailable',
+                    status: 503,
+                    detail: '一時的にサービスを利用できません。時間をおいて再度お試しください。',
+                    instance: c.req.path,
+                  } as const,
+                  503,
+                  { 'Content-Type': 'application/problem+json' },
+                ),
+              ),
+            ),
+          ),
           Match.tag('DatabaseError', (error) =>
             Effect.logError('database error', error.cause).pipe(
               Effect.as(
@@ -280,7 +280,7 @@ export const postPostsRouteHandler: RouteHandler<typeof postPostsRoute, Env> = (
 /**
  * `DELETE /posts/{postId}` ハンドラ。自分の投稿を削除し、204 を返す。
  *
- * エラーの対応: NotFoundError → 404 / ForbiddenError → 403 / DatabaseError → 503。
+ * エラーの対応: ForbiddenError → 403 / NotFoundError → 404 / DatabaseError → 503。
  * 画像の削除は usecase がベストエフォートで行うので、StorageError は返らない。エラーは RFC 9457 の problem document（`application/problem+json`）で返す。
  *
  * ```mermaid
@@ -316,21 +316,6 @@ export const deletePostsPostIdRouteHandler: RouteHandler<typeof deletePostsPostI
       onSuccess: () => Effect.succeed(c.body(null, 204)),
       onFailure: (error) =>
         Match.value(error).pipe(
-          Match.tag('NotFoundError', (error) =>
-            Effect.succeed(
-              c.json(
-                {
-                  type: '/problems/not-found',
-                  title: 'Not Found',
-                  status: 404,
-                  detail: error.message,
-                  instance: c.req.path,
-                } as const,
-                404,
-                { 'Content-Type': 'application/problem+json' },
-              ),
-            ),
-          ),
           Match.tag('ForbiddenError', (error) =>
             Effect.succeed(
               c.json(
@@ -342,6 +327,21 @@ export const deletePostsPostIdRouteHandler: RouteHandler<typeof deletePostsPostI
                   instance: c.req.path,
                 } as const,
                 403,
+                { 'Content-Type': 'application/problem+json' },
+              ),
+            ),
+          ),
+          Match.tag('NotFoundError', (error) =>
+            Effect.succeed(
+              c.json(
+                {
+                  type: '/problems/not-found',
+                  title: 'Not Found',
+                  status: 404,
+                  detail: error.message,
+                  instance: c.req.path,
+                } as const,
+                404,
                 { 'Content-Type': 'application/problem+json' },
               ),
             ),

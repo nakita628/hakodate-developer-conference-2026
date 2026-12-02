@@ -483,7 +483,7 @@ export const postAuthTotpSetupRouteHandler: RouteHandler<typeof postAuthTotpSetu
  * `POST /auth/totp/confirm` ハンドラ。2 段階認証の設定を終え、ログインさせる（アクセス・リフレッシュの Cookie を設定し、
  * 2 段階目待ちの Cookie を消す）。リカバリーコードは、この応答でだけ返す。
  *
- * エラーの対応: InvalidTokenError → 401 / UnauthorizedError → 401（コードが違う）/ BadRequestError → 400 /
+ * エラーの対応: BadRequestError → 400 / InvalidTokenError → 401 / UnauthorizedError → 401（コードが違う）/
  * TooManyRequestsError → 429 / DatabaseError → 503。エラーは RFC 9457 の problem document で返す。
  *
  * ```mermaid
@@ -545,6 +545,21 @@ export const postAuthTotpConfirmRouteHandler: RouteHandler<typeof postAuthTotpCo
         },
         onFailure: (error) =>
           Match.value(error).pipe(
+            Match.tag('BadRequestError', (error) =>
+              Effect.succeed(
+                c.json(
+                  {
+                    type: '/problems/bad-request',
+                    title: 'Bad Request',
+                    status: 400,
+                    detail: error.message,
+                    instance: c.req.path,
+                  } as const,
+                  400,
+                  { 'Content-Type': 'application/problem+json' },
+                ),
+              ),
+            ),
             Match.tag('InvalidTokenError', () =>
               Effect.succeed(
                 c.json(
@@ -571,21 +586,6 @@ export const postAuthTotpConfirmRouteHandler: RouteHandler<typeof postAuthTotpCo
                     instance: c.req.path,
                   } as const,
                   401,
-                  { 'Content-Type': 'application/problem+json' },
-                ),
-              ),
-            ),
-            Match.tag('BadRequestError', (error) =>
-              Effect.succeed(
-                c.json(
-                  {
-                    type: '/problems/bad-request',
-                    title: 'Bad Request',
-                    status: 400,
-                    detail: error.message,
-                    instance: c.req.path,
-                  } as const,
-                  400,
                   { 'Content-Type': 'application/problem+json' },
                 ),
               ),

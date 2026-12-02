@@ -43,6 +43,7 @@
 //   no-throw                  backend で throw しない（失敗は Effect.fail で型に出す）
 //   no-try-catch              backend で try / catch を書かない（失敗は Effect.tryPromise で名前を付ける）
 //   match-exhaustive          Match.value(...).pipe(...) は Match.exhaustive で終える。Match.orElse は使わない
+//   match-status-order        handler の Match.tag は、返すステータスコードの小さい順に並べる（main.tsp のレスポンスと同じ順）
 //   catch-must-log            Effect.catch などで失敗を飲み込むなら、必ずログを出すか別の失敗にする
 // 7. 形を 1 つにそろえる（関数の引数・クラス・型）
 //   layer-function-shape      usecase / service / domain の export 関数は (input: z.infer<typeof <関数名>Input>) の 1 引数だけ
@@ -1990,6 +1991,88 @@ const plugin = {
               node,
               message:
                 'Do not use try / catch in the backend. The caught error is `unknown`, so the failure disappears from the type. Wrap the call in `Effect.tryPromise({ try, catch: (cause) => new XxxError({ cause }) })` so it has a name (a Data.TaggedError) in Effect<A, E>.',
+            })
+          },
+        }
+      },
+    },
+
+    // 目的: handler の失敗の振り分けを、返すステータスコードの小さい順（4xx → 5xx）に並べる。
+    //       spec（main.tsp）のレスポンスの並びと同じ順になり、上から読むと軽い失敗から重い失敗の順になる。
+    //       同じコード（404 が 2 つなど）どうしの順は問わない。
+    //   NG: Match.value(error).pipe(Match.tag('DatabaseError', ... 503), Match.tag('NotFoundError', ... 404), Match.exhaustive)
+    //   OK: Match.value(error).pipe(Match.tag('NotFoundError', ... 404), Match.tag('DatabaseError', ... 503), Match.exhaustive)
+    'match-status-order': {
+      meta: {
+        docs: {
+          description: 'Match.tag branches must be ordered by the status code they return',
+        },
+      },
+      create(context) {
+        /** 分岐の中で最初に見つかる c.json(..., 404) のステータスコード。 */
+        function statusCodeOf(node) {
+          if (node === null || typeof node !== 'object') return undefined
+          if (
+            node.type === 'CallExpression' &&
+            node.callee.type === 'MemberExpression' &&
+            !node.callee.computed &&
+            node.callee.object.type === 'Identifier' &&
+            node.callee.object.name === 'c' &&
+            node.callee.property.type === 'Identifier' &&
+            (node.callee.property.name === 'json' || node.callee.property.name === 'body') &&
+            node.arguments[1]?.type === 'Literal' &&
+            typeof node.arguments[1].value === 'number'
+          ) {
+            return node.arguments[1].value
+          }
+          for (const [key, value] of Object.entries(node)) {
+            if (key === 'parent') continue
+            const children = Array.isArray(value) ? value : [value]
+            for (const child of children) {
+              if (child !== null && typeof child === 'object' && typeof child.type === 'string') {
+                const code = statusCodeOf(child)
+                if (code !== undefined) return code
+              }
+            }
+          }
+          return undefined
+        }
+        function isMatchCall(node, name) {
+          return (
+            node?.type === 'CallExpression' &&
+            node.callee.type === 'MemberExpression' &&
+            !node.callee.computed &&
+            node.callee.object.type === 'Identifier' &&
+            node.callee.object.name === 'Match' &&
+            node.callee.property.type === 'Identifier' &&
+            node.callee.property.name === name
+          )
+        }
+        return {
+          CallExpression(node) {
+            const callee = node.callee
+            if (
+              callee.type !== 'MemberExpression' ||
+              callee.computed ||
+              callee.property.type !== 'Identifier' ||
+              callee.property.name !== 'pipe' ||
+              !isMatchCall(callee.object, 'value')
+            ) {
+              return
+            }
+            const branches = node.arguments.flatMap((argument) => {
+              if (!isMatchCall(argument, 'tag')) return []
+              const tag =
+                argument.arguments[0]?.type === 'Literal' ? argument.arguments[0].value : '?'
+              const code = statusCodeOf(argument.arguments[1])
+              return code === undefined ? [] : [{ tag, code }]
+            })
+            const codes = branches.map((branch) => branch.code)
+            const sorted = codes.toSorted((a, b) => a - b)
+            if (codes.every((code, index) => code === sorted[index])) return
+            context.report({
+              node,
+              message: `Order the \`Match.tag\` branches by the status code they return (${branches.map((branch) => `${branch.tag} → ${branch.code}`).join(', ')}). List them as ${sorted.join(', ')}, the same order as the responses in main.tsp.`,
             })
           },
         }
