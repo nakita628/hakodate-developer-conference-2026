@@ -5,8 +5,6 @@
       "Bash(pnpm deploy*)",
       "Bash(pnpm run deploy*)",
       "Bash(*cf deploy*)",
-      "Bash(*wrangler deploy*)",
-      "Bash(*wrangler versions deploy*)",
       "Bash(pnpm migrate*)",
       "Bash(pnpm run migrate*)",
       "Bash(*drizzle-kit migrate*)",
