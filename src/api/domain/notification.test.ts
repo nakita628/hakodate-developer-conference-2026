@@ -2,51 +2,78 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { makeNotification } from './notification'
 
-/**
- * domain/notification の単体テスト。domain は D1 に触れない純粋関数なので、入力と結果だけで確かめられる。
- */
-
 describe('makeNotification', () => {
   test('DB の行を通知の形にし、ポストがあるときだけ post を付ける', () => {
-    const createdAt = new Date('2026-01-15T09:30:00.000Z')
+    const createdAt = new Date('2026-07-18T04:12:45.318Z')
     expect(
       makeNotification({
-        id: 'n1a2b3c4d5e6f7g8h9i0j1k2',
+        id: 'karp05y1rodskx2d1idsvaim',
         type: 'follow',
         read: false,
         createdAt,
-        fromId: 'tz4a98xxat96iws9zmbrgj3a',
-        fromUsername: 'alice',
-        fromFullName: 'Alice',
-        fromProfileImg: 'avatars/tz4a98xxat96iws9zmbrgj3a',
+        fromId: 'gi534l3re1umhd2j2baj1bx3',
+        fromUsername: 'sato_haruka',
+        fromFullName: '佐藤 遥',
+        fromProfileImg: 'avatars/pzyrz2f44h8q6ygpqna3m5vr',
         postId: null,
         postText: null,
       }),
     ).toStrictEqual({
-      id: 'n1a2b3c4d5e6f7g8h9i0j1k2',
+      id: 'karp05y1rodskx2d1idsvaim',
       type: 'follow',
       read: false,
       from: {
-        id: 'tz4a98xxat96iws9zmbrgj3a',
-        username: 'alice',
-        fullName: 'Alice',
-        profileImg: '/api/media/avatars/tz4a98xxat96iws9zmbrgj3a',
+        id: 'gi534l3re1umhd2j2baj1bx3',
+        username: 'sato_haruka',
+        fullName: '佐藤 遥',
+        profileImg: '/api/media/avatars/pzyrz2f44h8q6ygpqna3m5vr',
       },
       createdAt,
     })
     expect(
       makeNotification({
-        id: 'n1a2b3c4d5e6f7g8h9i0j1k2',
+        id: 'karp05y1rodskx2d1idsvaim',
+        type: 'mention',
+        read: true,
+        createdAt,
+        fromId: 'gi534l3re1umhd2j2baj1bx3',
+        fromUsername: 'sato_haruka',
+        fromFullName: '佐藤 遥',
+        fromProfileImg: null,
+        postId: 'is1dtapjytf21f5vavf2g7q0',
+        postText: '@k_takahashi7 さっきの LT のスライド、あとで共有してもらえますか？',
+      }).post,
+    ).toStrictEqual({
+      id: 'is1dtapjytf21f5vavf2g7q0',
+      text: '@k_takahashi7 さっきの LT のスライド、あとで共有してもらえますか？',
+    })
+  })
+  test('本文のないポスト（画像だけ）の通知で、post に text を付けない', () => {
+    expect(
+      makeNotification({
+        id: 'olnlintk926ug15pwddwnz23',
         type: 'mention',
         read: false,
-        createdAt,
-        fromId: 'tz4a98xxat96iws9zmbrgj3a',
-        fromUsername: 'alice',
-        fromFullName: 'Alice',
+        createdAt: new Date('2026-07-18T03:02:19.660Z'),
+        fromId: 's72htmrv66szyq22gm17f10z',
+        fromUsername: 'k_takahashi7',
+        fromFullName: '高橋 健太',
         fromProfileImg: null,
-        postId: 'k9x2m4p7q1r8s3t6u0v5w2y8',
-        postText: '@bob こんにちは！',
-      }).post,
-    ).toStrictEqual({ id: 'k9x2m4p7q1r8s3t6u0v5w2y8', text: '@bob こんにちは！' })
+        postId: 'rtamr13puqsjj5f7q183mzed',
+        postText: null,
+      }),
+    ).toStrictEqual({
+      id: 'olnlintk926ug15pwddwnz23',
+      type: 'mention',
+      read: false,
+      from: {
+        id: 's72htmrv66szyq22gm17f10z',
+        username: 'k_takahashi7',
+        fullName: '高橋 健太',
+        profileImg: null,
+      },
+      post: { id: 'rtamr13puqsjj5f7q183mzed' },
+      createdAt: new Date('2026-07-18T03:02:19.660Z'),
+    })
   })
 })

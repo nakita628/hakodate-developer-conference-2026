@@ -2,40 +2,60 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { makeAbsoluteUrl, makeHtmlText, makeLinkPreviewMeta, readUrlSafety } from './linkPreview'
 
-/**
- * domain/linkPreview の単体テスト。ネットワークに触れない純粋関数なので、URL の文字列を渡して確かめる。
- */
-
 describe('readUrlSafety', () => {
-  test('http / https の公開されたホストだけを安全とする', () => {
-    expect(readUrlSafety({ raw: 'https://example.com/article' })).toBe(true)
-    expect(readUrlSafety({ raw: 'http://example.com/' })).toBe(true)
+  test('http / https の公開されたホストを安全とする', () => {
+    expect(readUrlSafety({ raw: 'https://zenn.dev/sato_haruka/articles/hono-d1-sns' })).toBe(true)
+    expect(readUrlSafety({ raw: 'http://www.hakodate-ct.ac.jp/' })).toBe(true)
+    expect(readUrlSafety({ raw: 'http://8.8.8.8/' })).toBe(true)
+    expect(readUrlSafety({ raw: 'http://[2001:4860:4860::8888]/' })).toBe(true)
+  })
 
-    expect(readUrlSafety({ raw: 'not a url' })).toBe(false)
-    expect(readUrlSafety({ raw: 'ftp://example.com/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'data:text/html,hello' })).toBe(false)
+  test('URL として読めないものと http / https 以外を拒否する', () => {
+    expect(readUrlSafety({ raw: '函館のおすすめラーメン' })).toBe(false)
+    expect(readUrlSafety({ raw: 'ftp://ftp.riken.jp/Linux/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'data:text/html,<script>alert(1)</script>' })).toBe(false)
+  })
 
-    expect(readUrlSafety({ raw: 'http://localhost:8787/' })).toBe(false)
+  test('内部向けのホスト名を拒否する', () => {
+    expect(readUrlSafety({ raw: 'http://localhost:8787/api/users/me' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://app.localhost/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://localhost./' })).toBe(false)
     expect(readUrlSafety({ raw: 'http://printer.local/' })).toBe(false)
     expect(readUrlSafety({ raw: 'http://db.internal/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://db.internal./' })).toBe(false)
+  })
 
-    expect(readUrlSafety({ raw: 'http://127.0.0.1/' })).toBe(false)
+  test('ループバック・プライベート・リンクローカルの IP アドレスを拒否する', () => {
+    expect(readUrlSafety({ raw: 'http://127.0.0.1:5432/' })).toBe(false)
     expect(readUrlSafety({ raw: 'http://10.0.0.1/' })).toBe(false)
     expect(readUrlSafety({ raw: 'http://172.16.0.1/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://192.168.0.1/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://169.254.169.254/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://192.168.1.1/admin' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://169.254.169.254/latest/meta-data/' })).toBe(false)
     expect(readUrlSafety({ raw: 'http://0.0.0.0/' })).toBe(false)
-    // 172.32.x はプライベートの範囲外
-    expect(readUrlSafety({ raw: 'http://172.32.0.1/' })).toBe(true)
-
-    // 10 進表記も URL パーサが 127.0.0.1 に正規化するので拒否される
-    expect(readUrlSafety({ raw: 'http://2130706433/' })).toBe(false)
-
     expect(readUrlSafety({ raw: 'http://[::1]/' })).toBe(false)
     expect(readUrlSafety({ raw: 'http://[::]/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://[::ffff:127.0.0.1]/' })).toBe(false)
     expect(readUrlSafety({ raw: 'http://[fd00::1]/' })).toBe(false)
     expect(readUrlSafety({ raw: 'http://[fe80::1]/' })).toBe(false)
+  })
+
+  test('10 進・16 進・省略形や IPv6 に埋め込んだループバックも拒否する', () => {
+    expect(readUrlSafety({ raw: 'http://2130706433/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://0x7f000001/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://127.1/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://[::ffff:127.0.0.1]/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://[::127.0.0.1]/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://[64:ff9b::7f00:1]/' })).toBe(false)
+  })
+
+  test('特殊用途の IP アドレスを拒否し、その範囲のすぐ外は安全とする', () => {
+    expect(readUrlSafety({ raw: 'http://100.64.0.1/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://100.127.255.255/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://100.128.0.1/' })).toBe(true)
+    expect(readUrlSafety({ raw: 'http://172.32.0.1/' })).toBe(true)
+    expect(readUrlSafety({ raw: 'http://198.18.0.1/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://198.19.255.255/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://224.0.0.1/' })).toBe(false)
+    expect(readUrlSafety({ raw: 'http://255.255.255.255/' })).toBe(false)
   })
 
   test('ドメイン名を IP アドレスとして判定しない', () => {
@@ -46,42 +66,24 @@ describe('readUrlSafety', () => {
     expect(readUrlSafety({ raw: 'https://10.example.com/' })).toBe(true)
     expect(readUrlSafety({ raw: 'https://127.example.com/' })).toBe(true)
     expect(readUrlSafety({ raw: 'https://192.168.example.com/' })).toBe(true)
-    expect(readUrlSafety({ raw: 'http://8.8.8.8/' })).toBe(true)
-    expect(readUrlSafety({ raw: 'http://[2001:4860:4860::8888]/' })).toBe(true)
-  })
-
-  test('特殊用途の IP アドレスも拒否する', () => {
-    // 16 進や省略形の IPv4 も、URL パーサが 127.0.0.1 に正規化するので拒否される
-    expect(readUrlSafety({ raw: 'http://0x7f000001/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://127.1/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://100.64.0.1/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://100.127.255.255/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://100.128.0.1/' })).toBe(true)
-    expect(readUrlSafety({ raw: 'http://198.18.0.1/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://198.19.255.255/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://224.0.0.1/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://255.255.255.255/' })).toBe(false)
-    // IPv4 互換 IPv6（[::127.0.0.1] は [::7f00:1] に正規化される）
-    expect(readUrlSafety({ raw: 'http://[::127.0.0.1]/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://[64:ff9b::7f00:1]/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://app.localhost/' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://localhost./' })).toBe(false)
-    expect(readUrlSafety({ raw: 'http://db.internal./' })).toBe(false)
   })
 })
 
 describe('makeAbsoluteUrl', () => {
   test('相対 URL を base から絶対 URL にし、base が読めなければ null を返す', () => {
-    expect(makeAbsoluteUrl({ raw: '/og.png', base: 'https://example.com/posts/1' })).toBe(
-      'https://example.com/og.png',
+    const base = 'https://zenn.dev/sato_haruka/articles/hono-d1-sns'
+    expect(makeAbsoluteUrl({ raw: '/images/og/hono-d1-sns.png', base })).toBe(
+      'https://zenn.dev/images/og/hono-d1-sns.png',
     )
-    expect(makeAbsoluteUrl({ raw: 'og.png', base: 'https://example.com/posts/1' })).toBe(
-      'https://example.com/posts/og.png',
+    expect(makeAbsoluteUrl({ raw: 'hono-d1-sns.png', base })).toBe(
+      'https://zenn.dev/sato_haruka/articles/hono-d1-sns.png',
     )
     expect(
-      makeAbsoluteUrl({ raw: 'https://cdn.example.com/a.png', base: 'https://example.com/' }),
-    ).toBe('https://cdn.example.com/a.png')
-    expect(makeAbsoluteUrl({ raw: '/og.png', base: 'not a url' })).toBeNull()
+      makeAbsoluteUrl({ raw: 'https://res.cloudinary.com/zenn/image/upload/og-base.png', base }),
+    ).toBe('https://res.cloudinary.com/zenn/image/upload/og-base.png')
+    expect(
+      makeAbsoluteUrl({ raw: '/images/og/hono-d1-sns.png', base: '函館のおすすめラーメン' }),
+    ).toBeNull()
   })
 })
 
@@ -89,65 +91,66 @@ describe('makeLinkPreviewMeta', () => {
   test('HTML の <title> と <meta> からタイトル・説明・画像・サイト名を読む', () => {
     expect(
       makeLinkPreviewMeta({
-        html: `<html><head>
-        <title>ページのタイトル</title>
-        <meta property="og:title" content="OG のタイトル">
-        <meta name="description" content='説明 &amp; 補足'>
-        <meta content="/og.png" property="og:image" />
-        <meta property="og:site_name" content="Example">
-      </head></html>`,
-        url: 'https://example.com/posts/1',
+        html: `<!doctype html><html lang="ja"><head>
+        <meta charset="utf-8">
+        <title>Hono と D1 で SNS を作る｜Zenn</title>
+        <meta property="og:title" content="Hono と D1 で SNS を作る">
+        <meta name="description" content='Cloudflare Workers &amp; D1 で動く SNS を作った記録です。'>
+        <meta content="/images/og/hono-d1-sns.png" property="og:image" />
+        <meta property="og:site_name" content="Zenn">
+      </head><body></body></html>`,
+        url: 'https://zenn.dev/sato_haruka/articles/hono-d1-sns',
       }),
     ).toStrictEqual({
-      title: 'OG のタイトル',
-      description: '説明 & 補足',
-      image: 'https://example.com/og.png',
-      siteName: 'Example',
+      title: 'Hono と D1 で SNS を作る',
+      description: 'Cloudflare Workers & D1 で動く SNS を作った記録です。',
+      image: 'https://zenn.dev/images/og/hono-d1-sns.png',
+      siteName: 'Zenn',
     })
 
     expect(
       makeLinkPreviewMeta({
-        html: `<TITLE> Tom &#39;s &#x26; Jerry </TITLE>
-        <meta name="description" content="普通の説明">
-        <meta property="og:description" content="OG の説明">
-        <meta property="og:image:url" content="https://cdn.example.com/a.png">
-        <meta property="og:image:url" content="https://cdn.example.com/b.png">`,
-        url: 'https://example.com/',
+        html: `<TITLE> Rock &#39;n&#39; Roll &#x26; Blues の名盤 10 選 </TITLE>
+        <meta name="description" content="50 年代から 70 年代の名盤を紹介します。">
+        <meta property="og:description" content="編集部が選ぶ、いま聴きたい 10 枚。">
+        <meta property="og:image:url" content="https://cdn.ongaku-zasshi.jp/2026/07/meiban-cover.jpg">
+        <meta property="og:image:url" content="https://cdn.ongaku-zasshi.jp/2026/07/meiban-thumb.jpg">`,
+        url: 'https://ongaku-zasshi.jp/features/meiban-10',
       }),
     ).toStrictEqual({
-      title: "Tom 's & Jerry",
-      description: '普通の説明',
-      image: 'https://cdn.example.com/a.png',
+      title: "Rock 'n' Roll & Blues の名盤 10 選",
+      description: '50 年代から 70 年代の名盤を紹介します。',
+      image: 'https://cdn.ongaku-zasshi.jp/2026/07/meiban-cover.jpg',
       siteName: null,
     })
 
     expect(
       makeLinkPreviewMeta({
-        html: '<title>  </title><meta property="og:title"><p>本文</p>',
-        url: 'https://example.com/',
+        html: '<title>  </title><meta property="og:title"><p>このページは準備中です。</p>',
+        url: 'https://hakodate-dev.jp/timetable',
       }),
     ).toStrictEqual({ title: null, description: null, image: null, siteName: null })
   })
 
   test('安全でない og:image を返さない', () => {
     const unsafe = [
-      'data:image/png;base64,AAAA',
-      'ftp://example.com/a.png',
-      'http://localhost:8787/a.png',
-      'http://192.168.0.1/a.png',
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk',
+      'ftp://ftp.riken.jp/pub/logo.png',
+      'http://localhost:8787/api/media/avatars/pzyrz2f44h8q6ygpqna3m5vr',
+      'http://192.168.1.1/admin/logo.png',
     ]
     for (const content of unsafe) {
       const meta = makeLinkPreviewMeta({
         html: `<meta property="og:image" content="${content}">`,
-        url: 'https://example.com/',
+        url: 'https://hakodate-dev.jp/timetable',
       })
       expect(meta.image).toBeNull()
     }
     const safe = makeLinkPreviewMeta({
-      html: '<meta property="og:image" content="https://cdn.example.com/a.png">',
-      url: 'https://example.com/',
+      html: '<meta property="og:image" content="https://cdn.hakodate-dev.jp/og/timetable.png">',
+      url: 'https://hakodate-dev.jp/timetable',
     })
-    expect(safe.image).toBe('https://cdn.example.com/a.png')
+    expect(safe.image).toBe('https://cdn.hakodate-dev.jp/og/timetable.png')
   })
 
   test('悪意のある 2MB の HTML でも速く終わる', () => {
@@ -160,61 +163,108 @@ describe('makeLinkPreviewMeta', () => {
     ]
     for (const html of inputs) {
       const start = performance.now()
-      makeLinkPreviewMeta({ html, url: 'https://example.com/' })
-      // 遅い環境でも落ちないよう、上限に余裕を持たせる
+      makeLinkPreviewMeta({ html, url: 'https://hakodate-dev.jp/timetable' })
       expect(performance.now() - start).toBeLessThan(1000)
     }
   })
 
-  test('長い title / description を 300 文字で切る', () => {
+  test('長い title / description を 300 文字で切り、つないだ絵文字の途中では切らない', () => {
     const meta = makeLinkPreviewMeta({
       html: `<title>${'あ'.repeat(1000)}</title><meta name="description" content="${'👨‍👩‍👧'.repeat(1000)}">`,
-      url: 'https://example.com/',
+      url: 'https://hakodate-dev.jp/timetable',
     })
     expect(meta.title).toBe('あ'.repeat(300))
-    // 家族の絵文字（複数のコードポイントをつないだ 1 文字）の途中では切らない
     expect(meta.description).toBe('👨‍👩‍👧'.repeat(300))
   })
 
   test('最初の <title> を閉じタグまで読む', () => {
+    const url = 'https://zenn.dev/sato_haruka/articles/hono-d1-sns'
     expect(
-      makeLinkPreviewMeta({ html: '<title>a < b</title>', url: 'https://example.com/' }).title,
-    ).toBe('a < b')
+      makeLinkPreviewMeta({ html: '<title>TypeScript で a < b を型で表す</title>', url }).title,
+    ).toBe('TypeScript で a < b を型で表す')
     expect(
-      makeLinkPreviewMeta({ html: '<TITLE lang="ja">記事</Title >', url: 'https://example.com/' })
-        .title,
-    ).toBe('記事')
+      makeLinkPreviewMeta({ html: '<TITLE lang="ja">函館の朝市を歩く</Title >', url }).title,
+    ).toBe('函館の朝市を歩く')
     expect(
       makeLinkPreviewMeta({
-        html: '<title>1 つ目</title><title>2 つ目</title>',
-        url: 'https://example.com/',
+        html: '<title>Hono と D1 で SNS を作る</title><svg><title>ロゴ</title></svg>',
+        url,
       }).title,
-    ).toBe('1 つ目')
+    ).toBe('Hono と D1 で SNS を作る')
+    expect(makeLinkPreviewMeta({ html: '<title>読み込み中', url }).title).toBeNull()
+  })
+  test('引用符のない属性値と name="og:..." の書き方も読む', () => {
     expect(
-      makeLinkPreviewMeta({ html: '<title>閉じていない', url: 'https://example.com/' }).title,
+      makeLinkPreviewMeta({
+        html: `<meta name=og:title content=函館デベロッパーカンファレンス2026>
+        <meta name="og:description" content="2026 年 7 月 18 日（土）函館市で開催">
+        <META PROPERTY="OG:SITE_NAME" CONTENT="connpass">`,
+        url: 'https://hakodate-dev.connpass.com/event/341205/',
+      }),
+    ).toStrictEqual({
+      title: '函館デベロッパーカンファレンス2026',
+      description: '2026 年 7 月 18 日（土）函館市で開催',
+      image: null,
+      siteName: 'connpass',
+    })
+  })
+
+  test('content のない <meta> を飛ばして、同じキーの次の <meta> を読む', () => {
+    expect(
+      makeLinkPreviewMeta({
+        html: `<meta property="og:description">
+        <meta property="og:description" content="タイムテーブルを公開しました。">`,
+        url: 'https://hakodate-dev.jp/timetable',
+      }).description,
+    ).toBe('タイムテーブルを公開しました。')
+  })
+
+  test('名前付き・10 進・16 進の文字参照を戻し、知らない参照と範囲外の番号はそのまま残す', () => {
+    const url = 'https://zenn.dev/sato_haruka/articles/hono-d1-sns'
+    expect(
+      makeLinkPreviewMeta({
+        html: '<title>&lt;dialog&gt; と &quot;popover&quot; の使い分け &#x1F525; It&apos;s&nbsp;new &#12354;&#X3044;</title>',
+        url,
+      }).title,
+    ).toBe('<dialog> と "popover" の使い分け 🔥 It\'s\u00a0new あい')
+    expect(
+      makeLinkPreviewMeta({
+        html: '<title>&copy; 2026 Hakodate Dev &#0; &#x110000; R&D</title>',
+        url,
+      }).title,
+    ).toBe('&copy; 2026 Hakodate Dev &#0; &#x110000; R&D')
+  })
+
+  test('ページの URL が読めないとき、相対の og:image を返さない', () => {
+    expect(
+      makeLinkPreviewMeta({
+        html: '<meta property="og:image" content="/images/og/hono-d1-sns.png">',
+        url: '',
+      }).image,
     ).toBeNull()
   })
 })
 
 describe('makeHtmlText', () => {
-  // 日本語のサイトには Shift_JIS や EUC-JP のページがある。常に UTF-8 として読むと、タイトルが文字化けする。
-  test('ページの文字コードで読む', () => {
-    // 「あ日本」
-    const sjis = new Uint8Array([0x82, 0xa0, 0x93, 0xfa, 0x96, 0x7b])
-    const eucJp = new Uint8Array([0xa4, 0xa2, 0xc6, 0xfc, 0xcb, 0xdc])
-    const utf8 = new TextEncoder().encode('あ日本')
-    expect(makeHtmlText({ body: sjis, contentType: 'text/html; charset=Shift_JIS' })).toBe('あ日本')
-    expect(makeHtmlText({ body: eucJp, contentType: 'text/html;charset="EUC-JP"' })).toBe('あ日本')
-    expect(makeHtmlText({ body: utf8, contentType: 'text/html; charset=UTF-8' })).toBe('あ日本')
-    // charset がなければ UTF-8
-    expect(makeHtmlText({ body: utf8, contentType: 'text/html' })).toBe('あ日本')
-    // 知らない名前は UTF-8 で読む（例外を投げない）
-    expect(makeHtmlText({ body: utf8, contentType: 'text/html; charset=x-unknown' })).toBe('あ日本')
+  test('ページの文字コードで読み、charset がないときや知らない名前のときは UTF-8 で読む', () => {
+    const sjis = new Uint8Array([0x94, 0x9f, 0x8a, 0xd9, 0x90, 0x56, 0x95, 0xb7])
+    const eucJp = new Uint8Array([0xc8, 0xa1, 0xb4, 0xdb, 0xbf, 0xb7, 0xca, 0xb9])
+    const utf8 = new TextEncoder().encode('函館新聞')
+    expect(makeHtmlText({ body: sjis, contentType: 'text/html; charset=Shift_JIS' })).toBe(
+      '函館新聞',
+    )
+    expect(makeHtmlText({ body: eucJp, contentType: 'text/html;charset="EUC-JP"' })).toBe(
+      '函館新聞',
+    )
+    expect(makeHtmlText({ body: utf8, contentType: 'text/html; charset=UTF-8' })).toBe('函館新聞')
+    expect(makeHtmlText({ body: utf8, contentType: 'text/html' })).toBe('函館新聞')
+    expect(makeHtmlText({ body: utf8, contentType: 'text/html; charset=x-unknown' })).toBe(
+      '函館新聞',
+    )
   })
 
-  // ヘッダーに charset がないときは、本文の先頭にある <meta> の charset を使う。
-  test('<meta> の charset も見る', () => {
-    const title = [0x82, 0xa0, 0x93, 0xfa, 0x96, 0x7b]
+  test('ヘッダーに charset がないときは <meta> の charset で読む', () => {
+    const title = [0x94, 0x9f, 0x8a, 0xd9, 0x90, 0x56, 0x95, 0xb7]
     const encoder = new TextEncoder()
     for (const meta of [
       '<meta charset="Shift_JIS">',
@@ -226,7 +276,9 @@ describe('makeHtmlText', () => {
         ...encoder.encode('</title></head></html>'),
       ])
       const html = makeHtmlText({ body, contentType: 'text/html' })
-      expect(makeLinkPreviewMeta({ html, url: 'https://example.com/' }).title).toBe('あ日本')
+      expect(
+        makeLinkPreviewMeta({ html, url: 'https://www.hakodate-shimbun.example/' }).title,
+      ).toBe('函館新聞')
     }
   })
 })
