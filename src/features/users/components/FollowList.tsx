@@ -201,7 +201,7 @@ function Following({
 
 /**
  * `/profile/{username}/followers` と `/profile/{username}/following` の画面。上にプロフィールへ戻るリンクと
- * 「フォロワー / フォロー中」の切り替えを置き、その下にユーザーの一覧を無限スクロールで出す。
+ * 「フォロー中 / フォロワー」の切り替え（プロフィールの人数の並びと同じ順）を置き、その下にユーザーの一覧を無限スクロールで出す。
  *
  * - データ: Followers / Following が `useSuspenseInfinite…` で取る。読み込み中・失敗はルートの
  *   `pendingComponent` / `errorComponent` が扱う
@@ -227,16 +227,6 @@ export function FollowList({
       </div>
       <nav aria-label="一覧の切り替え" className="flex w-full border-b border-gray-700">
         <Link
-          to="/profile/$username/followers"
-          params={{ username }}
-          aria-current={relation === 'followers' ? 'page' : undefined}
-          className={`flex flex-1 justify-center p-3 hover:bg-gray-900 ${
-            relation === 'followers' ? 'border-b-2 border-sky-500 font-bold' : 'text-gray-500'
-          }`}
-        >
-          フォロワー
-        </Link>
-        <Link
           to="/profile/$username/following"
           params={{ username }}
           aria-current={relation === 'following' ? 'page' : undefined}
@@ -245,6 +235,16 @@ export function FollowList({
           }`}
         >
           フォロー中
+        </Link>
+        <Link
+          to="/profile/$username/followers"
+          params={{ username }}
+          aria-current={relation === 'followers' ? 'page' : undefined}
+          className={`flex flex-1 justify-center p-3 hover:bg-gray-900 ${
+            relation === 'followers' ? 'border-b-2 border-sky-500 font-bold' : 'text-gray-500'
+          }`}
+        >
+          フォロワー
         </Link>
       </nav>
       {relation === 'followers' ? (
