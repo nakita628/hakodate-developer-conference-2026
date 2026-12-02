@@ -192,10 +192,12 @@ test.describe('ポスト', () => {
 
 // 守るもの: 形の決まった入力は、入口の検証（契約から作る zod）で止める。カーソルの形が違う、
 // http(s) で始まらない URL は、usecase まで届かずに 422 になる。
-test('形の違うカーソルや URL は、入口の検証で 422 になる', async ({ request }) => {
-  await signUp(request)
-  const brokenCursor = await request.get('/api/posts?cursor=broken')
-  expect(brokenCursor.status()).toBe(422)
-  const notHttp = await request.get('/api/link-preview?url=javascript:alert(1)')
-  expect(notHttp.status()).toBe(422)
+test.describe('入口の検証', () => {
+  test('形の違うカーソルや URL は、入口の検証で 422 になる', async ({ request }) => {
+    await signUp(request)
+    const brokenCursor = await request.get('/api/posts?cursor=broken')
+    expect(brokenCursor.status()).toBe(422)
+    const notHttp = await request.get('/api/link-preview?url=javascript:alert(1)')
+    expect(notHttp.status()).toBe(422)
+  })
 })

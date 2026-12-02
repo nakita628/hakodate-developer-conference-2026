@@ -698,10 +698,18 @@ const rules: NonNullable<OxlintConfig['rules']> = {
   // OK:   describe('a b c', () => { … })
   'vitest/max-nested-describe': 'error',
 
-  // 目的: テストの関数を test にそろえる（it と混ぜない）。
+  // 目的: テストの関数を test にそろえる（it と混ぜない）。describe の中でも test と書く
+  //       （既定では describe の中だけ it になるので、withinDescribe も test にする）。
   // NG:   it('作れる', …)
   // OK:   test('作れる', …)
-  'vitest/consistent-test-it': 'error',
+  'vitest/consistent-test-it': ['error', { fn: 'test', withinDescribe: 'test' }],
+
+  // 目的: テストは describe の中に書く。対象（関数名など）ごとにまとまり、結果の一覧でも何のテストか分かる。
+  //       beforeEach などのフックも describe の中に置く。
+  //       E2E（Playwright）は custom/e2e-test-in-describe が同じことを見る。
+  // NG:   test('1 ページに満たないときは null を返す', …)  // ファイルの直下
+  // OK:   describe('makeNextCursor', () => { test('1 ページに満たないときは null を返す', …) })
+  'vitest/require-top-level-describe': 'error',
 
   // =========================================================================
   // 有効にするルール：書き間違い・古い API・危ない API を止める（今のコードはすでに守っている）
@@ -1447,6 +1455,14 @@ export function preset(options: PresetOptions = {}) {
       {
         files: [`${backend}/services/**`],
         rules: { 'custom/service-db-in-try': 'error' },
+      },
+      // 目的: E2E（Playwright）のテストとフックも test.describe の中に書く。
+      //       unit は vitest/require-top-level-describe が見るが、Playwright の test.describe は認識しない。
+      // NG:   test('壊れた本文は 422 になる', …)  // ファイルの直下
+      // OK:   test.describe('入力の検証', () => { test('壊れた本文は 422 になる', …) })
+      {
+        files: ['e2e/**/*.spec.ts'],
+        rules: { 'custom/e2e-test-in-describe': 'error' },
       },
       // 目的: Workers には process.env がないので、process を使わせない。
       // NG:   const secret = process.env.JWT_SECRET

@@ -292,14 +292,16 @@ test.describe('認証（サインアップ / ログイン / ログアウト）',
 
 // 守るもの: JSON として読めない本文は、クライアントの誤りとして 422 を返す。
 // 500 はサーバーのバグや設定ミスのときだけに使う（エラーの方針）。
-test('JSON として読めない本文でログインすると、500 ではなく 422 が返る', async ({ request }) => {
-  const res = await request.post('/api/auth/login', {
-    headers: { 'Content-Type': 'application/json' },
-    data: Buffer.from('{"username":'),
+test.describe('読めない本文', () => {
+  test('JSON として読めない本文でログインすると、500 ではなく 422 が返る', async ({ request }) => {
+    const res = await request.post('/api/auth/login', {
+      headers: { 'Content-Type': 'application/json' },
+      data: Buffer.from('{"username":'),
+    })
+    expect(res.status()).toBe(422)
+    expect(res.headers()['content-type']).toContain('application/problem+json')
+    expect(await res.json()).toMatchObject({ type: '/problems/validation-failed', status: 422 })
   })
-  expect(res.status()).toBe(422)
-  expect(res.headers()['content-type']).toContain('application/problem+json')
-  expect(await res.json()).toMatchObject({ type: '/problems/validation-failed', status: 422 })
 })
 
 // 守るもの: 使っている途中でセッションが切れたときの扱い。401 を受けたら、画面を移るのを待たずに
