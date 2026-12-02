@@ -80,7 +80,6 @@ export const users = sqliteTable(
   ],
 )
 
-/** 2 段階認証のリカバリーコード。認証アプリを使えないときに 1 回ずつ使える。使っても行は消さずに記録として残す */
 export const recoveryCodes = sqliteTable(
   'recovery_codes',
   {
@@ -110,7 +109,6 @@ export const recoveryCodes = sqliteTable(
   ],
 )
 
-/** ログインした端末ごとのリフレッシュトークンの系列。1 端末 1 行で、取り消しても行は消さずに記録として残す */
 export const refreshTokens = sqliteTable(
   'refresh_tokens',
   {
@@ -198,7 +196,8 @@ export const follows = sqliteTable(
   },
   (table) => [
     primaryKey({ name: 'follows_pkey', columns: [table.followerId, table.followingId] }),
-    index('follows_followingId_idx').on(table.followingId),
+    index('follows_followerId_createdAt_idx').on(table.followerId, table.createdAt),
+    index('follows_followingId_createdAt_idx').on(table.followingId, table.createdAt),
     foreignKey({
       name: 'follows_followerId_fkey',
       columns: [table.followerId],
@@ -238,6 +237,36 @@ export const reposts = sqliteTable(
   ],
 )
 
+export const mentions = sqliteTable(
+  'mentions',
+  {
+    /** 投稿 ID */
+    postId: text('postId').notNull(),
+    /** メンションされたユーザーの ID */
+    userId: text('userId').notNull(),
+    /** 作成日時 */
+    createdAt: utcDateTime('createdAt').notNull().$defaultFn(utcNow),
+  },
+  (table) => [
+    primaryKey({ name: 'mentions_pkey', columns: [table.postId, table.userId] }),
+    index('mentions_userId_idx').on(table.userId),
+    foreignKey({
+      name: 'mentions_postId_fkey',
+      columns: [table.postId],
+      foreignColumns: [posts.id],
+    })
+      .onDelete('cascade')
+      .onUpdate('cascade'),
+    foreignKey({
+      name: 'mentions_userId_fkey',
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    })
+      .onDelete('cascade')
+      .onUpdate('cascade'),
+  ],
+)
+
 export const notifications = sqliteTable(
   'notifications',
   {
@@ -246,19 +275,26 @@ export const notifications = sqliteTable(
       .primaryKey()
       .$defaultFn(() => createId()),
     /** 種類 */
-    type: text('type', { enum: ['follow'] }).notNull(),
+    type: text('type', { enum: ['follow', 'mention'] }).notNull(),
     /** 既読フラグ */
     read: integer('read', { mode: 'boolean' }).notNull().default(false),
     /** 通知を発生させたユーザーの ID */
     fromId: text('fromId').notNull(),
     /** 通知先ユーザーの ID */
     toId: text('toId').notNull(),
+    /** 通知のもとになった投稿の ID（mention のときだけ。follow では null） */
+    postId: text('postId'),
     /** 作成日時 */
     createdAt: utcDateTime('createdAt').notNull().$defaultFn(utcNow),
   },
   (table) => [
     index('notifications_toId_createdAt_idx').on(table.toId, table.createdAt),
-    uniqueIndex('notifications_fromId_toId_type_key').on(table.fromId, table.toId, table.type),
+    uniqueIndex('notifications_fromId_toId_type_postId_key').on(
+      table.fromId,
+      table.toId,
+      table.type,
+      table.postId,
+    ),
     foreignKey({
       name: 'notifications_fromId_fkey',
       columns: [table.fromId],
@@ -273,11 +309,18 @@ export const notifications = sqliteTable(
     })
       .onDelete('cascade')
       .onUpdate('cascade'),
+    foreignKey({
+      name: 'notifications_postId_fkey',
+      columns: [table.postId],
+      foreignColumns: [posts.id],
+    })
+      .onDelete('cascade')
+      .onUpdate('cascade'),
   ],
 )
 
 export const relations = defineRelations(
-  { users, recoveryCodes, refreshTokens, posts, follows, reposts, notifications },
+  { users, recoveryCodes, refreshTokens, posts, follows, reposts, mentions, notifications },
   (r) => ({
     users: {
       posts: r.many.posts(),
@@ -288,6 +331,7 @@ export const relations = defineRelations(
       notificationsTo: r.many.notifications({ alias: 'NotificationTo' }),
       refreshTokens: r.many.refreshTokens(),
       recoveryCodes: r.many.recoveryCodes(),
+      mentions: r.many.mentions(),
     },
     recoveryCodes: {
       user: r.one.users({ from: r.recoveryCodes.userId, to: r.users.id, optional: false }),
@@ -298,6 +342,8 @@ export const relations = defineRelations(
     posts: {
       author: r.one.users({ from: r.posts.authorId, to: r.users.id, optional: false }),
       reposts: r.many.reposts(),
+      mentions: r.many.mentions(),
+      notifications: r.many.notifications(),
     },
     follows: {
       follower: r.one.users({
@@ -317,6 +363,10 @@ export const relations = defineRelations(
       user: r.one.users({ from: r.reposts.userId, to: r.users.id, optional: false }),
       post: r.one.posts({ from: r.reposts.postId, to: r.posts.id, optional: false }),
     },
+    mentions: {
+      post: r.one.posts({ from: r.mentions.postId, to: r.posts.id, optional: false }),
+      user: r.one.users({ from: r.mentions.userId, to: r.users.id, optional: false }),
+    },
     notifications: {
       from: r.one.users({
         from: r.notifications.fromId,
@@ -330,6 +380,7 @@ export const relations = defineRelations(
         optional: false,
         alias: 'NotificationTo',
       }),
+      post: r.one.posts({ from: r.notifications.postId, to: r.posts.id }),
     },
   }),
 )

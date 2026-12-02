@@ -7,6 +7,7 @@ import {
   REFRESH_TOKEN_ABSOLUTE_TTL_SEC,
   REFRESH_TOKEN_TTL_SEC,
 } from '@/api/constants'
+import * as CursorDomain from '@/api/domain'
 import * as MediaDomain from '@/api/domain'
 import * as UserDomain from '@/api/domain'
 import {
@@ -101,6 +102,167 @@ export function readUser(input: z.infer<typeof ReadUserInput>) {
       followingCount,
       isFollowing,
     })
+  })
+}
+
+const ReadUsersInput = z
+  .object({
+    prefix: z.string().brand<'UsernamePrefix'>().meta({
+      description: 'ユーザー名の先頭の文字（`@al` まで打ったときの `al`）。',
+      example: 'al',
+    }),
+  })
+  .readonly()
+  .meta({
+    description: 'ユーザー名の先頭が一致するユーザーを読み込む入力',
+    example: { prefix: 'al' },
+  })
+
+/**
+ * ユーザー名の先頭が prefix に一致するユーザーを、ユーザーの概要の一覧にして返す（メンションの補完の候補）。
+ *
+ * 大文字・小文字は区別せず、ユーザー名の順に 8 人まで（件数は service 側の `USER_SEARCH_LIMIT`）。
+ * 自分自身も候補に含める。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant U as readUsers
+ *   participant S as UserService (D1)
+ *   U->>S: readUsersByUsernamePrefix
+ *   S-->>U: users
+ *   Note over U: makeUserSummary で 1 件ずつ整形
+ * ```
+ *
+ * @param input.prefix - ユーザー名の先頭の文字
+ * @returns ユーザーの概要の一覧（画像は配信 URL に変換済み）。一致するユーザーがいなければ空配列
+ * @throws DatabaseError D1 の読み込みに失敗したとき（→ 503）
+ */
+export function readUsers(input: z.infer<typeof ReadUsersInput>) {
+  return Effect.gen(function* () {
+    const users = yield* UserService.readUsersByUsernamePrefix({ prefix: input.prefix })
+    return users.map((user) => UserDomain.makeUserSummary(user))
+  })
+}
+
+const ReadFollowsInput = z
+  .object({
+    username: z.string().brand<'Username'>().meta({
+      description: '一覧を表示するユーザーのユーザー名。',
+      example: 'alice',
+    }),
+    relation: z.enum(['followers', 'following']).meta({
+      description:
+        '一覧の種類。followers はこのユーザーをフォローしているユーザー、following はこのユーザーがフォローしているユーザー。',
+      example: 'followers',
+    }),
+    cursor: z.string().brand<'Cursor'>().optional().meta({
+      description: '前のページのレスポンスの nextCursor。省略すると先頭から。',
+      example: '2026-01-15T09:30:00.000+00:00_k9x2m4p7q1r8s3t6u0v5w2y8',
+    }),
+    rows: z.number().brand<'Rows'>().meta({ description: '1 ページあたりの件数。', example: 20 }),
+    viewerId: z.string().brand<'UserId'>().meta({
+      description: '閲覧者のユーザー ID。一覧の各ユーザーをフォロー中かの判定に使う。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+  })
+  .readonly()
+  .meta({
+    description: 'フォロワー / フォロー中の一覧を読み込む入力',
+    example: {
+      username: 'alice',
+      relation: 'followers',
+      rows: 20,
+      viewerId: 'tz4a98xxat96iws9zmbrgj3a',
+    },
+  })
+
+/**
+ * ユーザーのフォロワー、またはフォロー中のユーザーを 1 ページ分読み込み、プロフィールの一覧にして返す。
+ *
+ * 並びはフォローした日時の新しい順。一覧のユーザーごとのフォロワー数・フォロー数と、閲覧者がフォロー中かを
+ * まとめて取る（ユーザーごとには問い合わせない）。1 件もなければ集計のクエリは投げない。
+ * 次のページのカーソルは、1 ページ分ちょうど取れたときだけ作る（それより少なければ、もう次はない）。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant U as readFollows
+ *   participant A as AuthService (D1)
+ *   participant S as UserService (D1)
+ *   U->>A: readUserByUsername
+ *   A-->>U: user
+ *   Note over U: 見つからなければ NotFoundError
+ *   Note over U: cursor を parseCursor で読む（形は入口で確かめ済み）
+ *   alt relation = followers
+ *     U->>S: readFollowers
+ *   else relation = following
+ *     U->>S: readFollowing
+ *   end
+ *   S-->>U: records
+ *   opt records が空でない
+ *     par 並行
+ *       U->>S: readFollowerCountsByUserIds
+ *     and
+ *       U->>S: readFollowingCountsByUserIds
+ *     and
+ *       U->>S: readFollowingIdsByUserIds（閲覧者がフォロー中のユーザー）
+ *     end
+ *     S-->>U: counts（行がないユーザーは 0 件扱い）/ followedIds
+ *   end
+ *   Note over U: makeUserProfile で組み立て、makeNextCursor で次のカーソルを作る
+ * ```
+ *
+ * @param input.username - 一覧を表示するユーザーのユーザー名
+ * @param input.relation - `followers`（フォロワー）か `following`（フォロー中）
+ * @param input.cursor - 前のページの nextCursor。任意
+ * @param input.rows - 1 ページの件数
+ * @param input.viewerId - 閲覧者 = ログイン中ユーザー。各ユーザーをフォロー中かの判定に使う
+ * @returns `{ items, nextCursor }`。items はプロフィールの一覧（画像は配信 URL に変換済み、フォローした日時の新しい順）、
+ *   nextCursor は次のページのカーソル（もうなければ null）
+ * @throws NotFoundError 対象ユーザーが存在しないとき（→ 404）
+ * @throws DatabaseError D1 の読み込みに失敗したとき（→ 503）
+ */
+export function readFollows(input: z.infer<typeof ReadFollowsInput>) {
+  return Effect.gen(function* () {
+    const { username, relation, cursor, rows: limit, viewerId } = input
+    const user = yield* AuthService.readUserByUsername({ username })
+    if (user === undefined) {
+      return yield* Effect.fail(new NotFoundError({ message: 'ユーザーが見つかりません' }))
+    }
+    const page = {
+      userId: user.id,
+      limit,
+      cursor: cursor === undefined ? undefined : CursorDomain.parseCursor({ cursor }),
+    }
+    const records =
+      relation === 'followers'
+        ? yield* UserService.readFollowers(page)
+        : yield* UserService.readFollowing(page)
+    const userIds = records.map((record) => record.id)
+    const { followers, following, followed } =
+      userIds.length === 0
+        ? { followers: [], following: [], followed: [] }
+        : yield* Effect.all(
+            {
+              followers: UserService.readFollowerCountsByUserIds({ userIds }),
+              following: UserService.readFollowingCountsByUserIds({ userIds }),
+              followed: UserService.readFollowingIdsByUserIds({ followerId: viewerId, userIds }),
+            },
+            { concurrency: 'unbounded' },
+          )
+    const followersById = new Map(followers.map((value) => [value.userId, value.count] as const))
+    const followingById = new Map(following.map((value) => [value.userId, value.count] as const))
+    const followedIds = new Set(followed.map((value) => value.userId))
+    return {
+      items: records.map((record) =>
+        UserDomain.makeUserProfile({
+          user: record,
+          followersCount: followersById.get(record.id) ?? 0,
+          followingCount: followingById.get(record.id) ?? 0,
+          isFollowing: followedIds.has(record.id),
+        }),
+      ),
+      nextCursor: CursorDomain.makeNextCursor({ rows: records, limit }),
+    } as const
   })
 }
 
@@ -710,7 +872,8 @@ const CreateFollowInput = z
 /**
  * 対象ユーザーをフォローし、フォロー後のプロフィールを返す。何度呼んでも結果は同じ（冪等）。
  *
- * 通知は新しくフォローしたときだけ送る（重複した PUT で通知を連打しないため）。
+ * 通知は新しくフォローしたときだけ送る（重複した PUT で通知を連打しないため）。同じ相手への follow の通知が
+ * すでにあれば送らない（フォロー → 解除 → フォローを繰り返しても、通知は 1 件のまま）。
  * 通知の作成に失敗してもログに残すだけで、フォロー自体は成功として扱う。
  *
  * ```mermaid
@@ -726,7 +889,10 @@ const CreateFollowInput = z
  *   S-->>U: inserted
  *   Note over U: 直前にどちらかのアカウントが削除されていれば ForeignKeyConstraintError で失敗する
  *   alt 新規（inserted が空でない）
- *     U->>N: createNotification('follow')（同じ相手からの通知がすでにあれば何もしない）
+ *     U->>N: readFollowNotificationExistence
+ *     opt 同じ相手への follow の通知がまだない
+ *       U->>N: createNotification('follow')
+ *     end
  *     Note over U,N: 通知の失敗は logError で握りつぶす（フォロー自体は成功）
  *   else すでにフォロー済み
  *     Note over U: 通知しない
@@ -762,10 +928,18 @@ export function createFollow(input: z.infer<typeof CreateFollowInput>) {
     }
     const inserted = yield* UserService.createFollow({ followerId, followingId: targetUser.id })
     if (inserted.length > 0) {
-      yield* NotificationService.createNotification({
-        type: 'follow',
-        fromId: followerId,
-        toId: targetUser.id,
+      yield* Effect.gen(function* () {
+        const notified = yield* NotificationService.readFollowNotificationExistence({
+          fromId: followerId,
+          toId: targetUser.id,
+        })
+        if (!notified) {
+          yield* NotificationService.createNotification({
+            type: 'follow',
+            fromId: followerId,
+            toId: targetUser.id,
+          })
+        }
       }).pipe(Effect.catch((error) => Effect.logError('follow notification failed', error.cause)))
     }
     const { followersCount, followingCount, isFollowing } = yield* Effect.all(

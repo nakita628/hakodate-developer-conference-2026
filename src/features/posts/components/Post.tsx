@@ -28,6 +28,7 @@ import {
 import type { client } from '@/lib'
 
 import { LinkEmbed } from './LinkEmbed'
+import { MENTION_RE } from './MentionSuggestions'
 
 /**
  * 投稿日時を「たった今 / 5分 / 3時間 / 1日 / 3月10日 / 2025年3月10日」にする。`now` を受け取る純粋関数。
@@ -87,36 +88,85 @@ function readLinks(text: string) {
 }
 
 /**
- * 本文中の URL をリンクに置き換えた React ノードの配列を返す。
+ * 本文中のメンション（`@ユーザー名`）のうち、サーバーがメンションとして記録したもの（`post.mentions`）を取り出す。
+ * 存在しないユーザー名や、URL の中に書かれた `@…` は取り出さない（素の文字のまま残る）。
  *
  * @param text - ポスト本文
- * @param links - {@link readLinks} で取り出した URL
- * @returns テキストと `<a>`（新しいタブで開く）が交互に並んだノード。URL の末尾の句読点はテキスト側に残る
+ * @param mentions - このポストでメンションされたユーザー（`post.mentions`）
+ * @param links - 本文中の URL（readLinks の結果）。この範囲に入っている `@…` は URL の一部として扱う
+ * @returns リンク先のユーザー名（登録したときの表記）と、本文の中での位置（`start` から `end` の手前まで）。出てきた順
  *
  * @example
- * ```tsx
- * renderTextWithLinks('見て https://example.com.', readLinks('見て https://example.com.'))
- * // => ['見て ', <a href="https://example.com">https://example.com</a>, '.']
+ * ```ts
+ * readMentions('@Alice と @nobody へ', [{ username: 'alice' }], [])
+ * // => [{ username: 'alice', start: 0, end: 6 }]
  * ```
  */
-function renderTextWithLinks(text: string, links: ReturnType<typeof readLinks>) {
-  const nodes = links.flatMap((link, index) => {
-    const previousEnd = links[index - 1]?.end ?? 0
-    const before = link.start > previousEnd ? [text.slice(previousEnd, link.start)] : []
+function readMentions(
+  text: string,
+  mentions: readonly { readonly username: string }[],
+  links: ReturnType<typeof readLinks>,
+) {
+  const usernameByKey = new Map(
+    mentions.map((user) => [user.username.toLowerCase(), user.username]),
+  )
+  return [...text.matchAll(MENTION_RE)].flatMap((match) => {
+    const username = usernameByKey.get((match[1] ?? '').toLowerCase())
+    const start = match.index
+    const end = start + match[0].length
+    if (username === undefined || links.some((link) => start < link.end && link.start < end)) {
+      return []
+    }
+    return [{ username, start, end }]
+  })
+}
+
+/**
+ * 本文中の URL とメンションをリンクに置き換えた React ノードの配列を返す。
+ * URL は新しいタブで開く外部リンクに、メンションはそのユーザーのプロフィールへのリンクにする。
+ *
+ * @param text - ポスト本文
+ * @param links - 本文中の URL（readLinks の結果）
+ * @param mentions - 本文中のメンション（readMentions の結果。URL とは重ならない）
+ * @returns 文字列とリンク要素が、本文の順に並んだ配列
+ */
+function renderText(
+  text: string,
+  links: ReturnType<typeof readLinks>,
+  mentions: ReturnType<typeof readMentions>,
+) {
+  const parts = [
+    ...links.map((link) => ({ ...link, kind: 'link' as const })),
+    ...mentions.map((mention) => ({ ...mention, kind: 'mention' as const })),
+  ].toSorted((a, b) => a.start - b.start)
+  const nodes = parts.flatMap((part, index) => {
+    const previousEnd = parts[index - 1]?.end ?? 0
+    const before = part.start > previousEnd ? [text.slice(previousEnd, part.start)] : []
     return [
       ...before,
-      <a
-        key={link.start}
-        href={link.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-sky-400 hover:underline"
-      >
-        {link.url}
-      </a>,
+      part.kind === 'link' ? (
+        <a
+          key={part.start}
+          href={part.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-sky-400 hover:underline"
+        >
+          {part.url}
+        </a>
+      ) : (
+        <Link
+          key={part.start}
+          to="/profile/$username"
+          params={{ username: part.username }}
+          className="text-sky-400 hover:underline"
+        >
+          {text.slice(part.start, part.end)}
+        </Link>
+      ),
     ]
   })
-  const lastEnd = links.at(-1)?.end ?? 0
+  const lastEnd = parts.at(-1)?.end ?? 0
   return lastEnd < text.length ? [...nodes, text.slice(lastEnd)] : nodes
 }
 
@@ -302,7 +352,7 @@ export function Post({
         <div className="flex flex-col gap-3 overflow-hidden">
           {text !== '' && (
             <span className="[overflow-wrap:anywhere] whitespace-pre-wrap">
-              {renderTextWithLinks(text, links)}
+              {renderText(text, links, readMentions(text, post.mentions, links))}
             </span>
           )}
           {embedUrls.map((url) => (

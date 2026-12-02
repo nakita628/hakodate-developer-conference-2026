@@ -9,6 +9,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '@/api/errors'
 import * as AuthService from '@/api/services'
 import * as BucketService from '@/api/services'
 import * as PostService from '@/api/services'
+import * as UserService from '@/api/services'
 
 const ReadPostsInput = z
   .object({
@@ -66,7 +67,7 @@ const ReadPostsInput = z
  *   S-->>U: baseRecords
  *   opt baseRecords が空でない
  *     U->>S: readPostParts
- *     S-->>U: parts（投稿者・リポストした人 / リポスト数 / 閲覧者がリポスト済みか）
+ *     S-->>U: parts（投稿者・リポストした人 / リポスト数 / 閲覧者がリポスト済みか / メンションされたユーザー）
  *   end
  *   Note over U: makePosts で組み立て
  * ```
@@ -86,7 +87,7 @@ export function readPosts(input: z.infer<typeof ReadPostsInput>) {
     const page = {
       limit,
       cursor: cursor === undefined ? undefined : CursorDomain.parseCursor({ cursor }),
-    }
+    } as const
     const baseRecords = yield* Effect.gen(function* () {
       if (authorUsername !== undefined) {
         const author = yield* AuthService.readUserByUsername({ username: authorUsername })
@@ -108,7 +109,7 @@ export function readPosts(input: z.infer<typeof ReadPostsInput>) {
     ]
     const parts =
       baseRecords.length === 0
-        ? { authors: [], repostCounts: [], repostedPostIds: [] }
+        ? { authors: [], repostCounts: [], repostedPostIds: [], mentions: [] }
         : yield* PostService.readPostParts({ postIds, authorIds: userIds, viewerId })
     return {
       items: PostDomain.makePosts({ posts: baseRecords, postParts: parts }),
@@ -208,11 +209,16 @@ const CreatePostInput = z
  * 画像は先に R2 へ保存する。そのあと D1 への書き込みが失敗したら、孤立しないよう画像を消す（補償。
  * 消すのに失敗してもログに残すだけで、元のエラーを返す）。挿入した行は RETURNING でそのまま受け取るので、読み直さない。
  *
+ * 本文に `@ユーザー名` があれば、実在するユーザーをメンションとして記録し、自分以外には通知を送る
+ * （メンションが 10 人を超える本文は、入口の検証が 422 で弾くので届かない）。
+ * メンションの記録に失敗してもログに残すだけで、投稿自体は成功として扱う（その投稿ではメンションがリンクにならず、通知も届かない）。
+ *
  * ```mermaid
  * sequenceDiagram
  *   participant U as createPost
  *   participant R2 as BucketService (R2)
  *   participant S as PostService (D1)
+ *   participant US as UserService (D1)
  *   Note over U: 本文も画像もなければ BadRequestError
  *   opt 画像あり
  *     U->>R2: updateBucket（key = makeMediaKey('posts')）
@@ -229,6 +235,15 @@ const CreatePostInput = z
  *     U->>R2: deleteBucket で画像を巻き戻す（失敗はログだけ）
  *     Note over U: 同じエラーで失敗する<br/>投稿者のアカウントが削除済みなら ForeignKeyConstraintError、それ以外は DatabaseError
  *   end
+ *   Note over U: parseMentions で本文の @ユーザー名 を読み取る
+ *   opt メンションあり
+ *     U->>US: readUserIdsByUsernameKeys（実在するユーザーだけ残す）
+ *     US-->>U: mentionedUsers
+ *     opt 実在するユーザーがいる
+ *       U->>S: createMentions（mentions と、自分以外への通知を 1 回の batch で挿入）
+ *     end
+ *     Note over U,S: メンションの失敗は logError で握りつぶす（投稿自体は成功）
+ *   end
  *   U->>S: readPostParts
  *   Note over U: makePost で組み立て
  * ```
@@ -239,7 +254,7 @@ const CreatePostInput = z
  * @returns 作成した投稿（画像は配信 URL に変換済み）
  * @throws BadRequestError 本文も画像もないとき（→ 400）
  * @throws StorageError 画像を R2 に保存できなかったとき（→ 503）
- * @throws DatabaseError D1 の読み書きに失敗したとき（→ 503）
+ * @throws DatabaseError D1 の読み書きに失敗したとき（→ 503。メンションの失敗は含まない）
  * @throws ForeignKeyConstraintError 投稿者のアカウントが削除済みのとき（JWT がまだ有効な別の端末から投稿した場合など。→ 404）
  * @throws NotFoundError 作成の直後に投稿者のアカウントが削除されたとき（→ 404）
  */
@@ -270,6 +285,19 @@ export function createPost(input: z.infer<typeof CreatePostInput>) {
       return yield* Effect.fail(created.failure)
     }
     const record = created.success
+    const usernameKeys = record.text === null ? [] : PostDomain.parseMentions({ text: record.text })
+    if (usernameKeys.length > 0) {
+      yield* Effect.gen(function* () {
+        const mentionedUsers = yield* UserService.readUserIdsByUsernameKeys({ usernameKeys })
+        if (mentionedUsers.length > 0) {
+          yield* PostService.createMentions({
+            postId: record.id,
+            authorId,
+            userIds: mentionedUsers.map((user) => user.id),
+          })
+        }
+      }).pipe(Effect.catch((error) => Effect.logError('mention failed', error.cause)))
+    }
     const parts = yield* PostService.readPostParts({
       postIds: [record.id],
       authorIds: [record.authorId],

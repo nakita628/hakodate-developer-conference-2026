@@ -25,7 +25,8 @@ type SelectedImage = { readonly file: File; readonly preview: string }
 
 /**
  * `/profile/$username` のプロフィールのヘッダー。カバー画像・アイコン・表示名・自己紹介・リンク・利用開始月・
- * フォロー数 / フォロワー数を表示する。ポスト一覧はルートが下に並べる。
+ * フォロー数 / フォロワー数を表示する（人数はそれぞれ `/profile/$username/following` / `/followers` の一覧へのリンク）。
+ * ポスト一覧はルートが下に並べる。
  *
  * - **自分のプロフィール**: カバー画像・アイコンにカーソルを当てると編集ボタンが出る。選んだ画像は
  *   その場でプレビューし（Object URL）、「画像を保存」で `usePatchUsersMe()` に送る。
@@ -229,14 +230,22 @@ export function ProfileView({
         </div>
 
         <div className="flex gap-2">
-          <div className="flex items-center gap-1">
+          <Link
+            to="/profile/$username/following"
+            params={{ username: user.username }}
+            className="flex items-center gap-1 hover:underline"
+          >
             <span className="text-xs font-bold">{user.followingCount}</span>
             <span className="text-xs text-gray-500">フォロー中</span>
-          </div>
-          <div className="flex items-center gap-1">
+          </Link>
+          <Link
+            to="/profile/$username/followers"
+            params={{ username: user.username }}
+            className="flex items-center gap-1 hover:underline"
+          >
             <span className="text-xs font-bold">{user.followersCount}</span>
             <span className="text-xs text-gray-500">フォロワー</span>
-          </div>
+          </Link>
         </div>
       </div>
 

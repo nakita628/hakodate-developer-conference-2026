@@ -18,6 +18,8 @@ test('makeNotification', () => {
       fromUsername: 'alice',
       fromFullName: 'Alice',
       fromProfileImg: 'avatars/tz4a98xxat96iws9zmbrgj3a',
+      postId: null,
+      postText: null,
     }),
   ).toStrictEqual({
     id: 'n1a2b3c4d5e6f7g8h9i0j1k2',
@@ -31,4 +33,18 @@ test('makeNotification', () => {
     },
     createdAt,
   })
+  expect(
+    makeNotification({
+      id: 'n1a2b3c4d5e6f7g8h9i0j1k2',
+      type: 'mention',
+      read: false,
+      createdAt,
+      fromId: 'tz4a98xxat96iws9zmbrgj3a',
+      fromUsername: 'alice',
+      fromFullName: 'Alice',
+      fromProfileImg: null,
+      postId: 'k9x2m4p7q1r8s3t6u0v5w2y8',
+      postText: '@bob こんにちは！',
+    }).post,
+  ).toStrictEqual({ id: 'k9x2m4p7q1r8s3t6u0v5w2y8', text: '@bob こんにちは！' })
 })

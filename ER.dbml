@@ -1,5 +1,6 @@
 Enum NotificationType {
   follow
+  mention
 }
 
 Table users {
@@ -28,8 +29,6 @@ Table recovery_codes {
   codeHash String [unique, not null, note: 'コードの SHA-256（16 進）。コードそのものは保存しない']
   createdAt DateTime [default: `now()`, not null, note: '作った日時']
   usedAt DateTime [note: '使った日時（まだ使っていなければ null）']
-
-  Note: '2 段階認証のリカバリーコード。認証アプリを使えないときに 1 回ずつ使える。使っても行は消さずに記録として残す'
 }
 
 Table refresh_tokens {
@@ -46,8 +45,6 @@ Table refresh_tokens {
   revokedReason String [note: '取り消した理由（logout / logout_all / remote_logout / password_change / device_limit / reuse_detected）']
   ip String [note: '最後に使った IP アドレス']
   userAgent String [note: '最後に使ったブラウザ（User-Agent）']
-
-  Note: 'ログインした端末ごとのリフレッシュトークンの系列。1 端末 1 行で、取り消しても行は消さずに記録として残す'
 }
 
 Table posts {
@@ -79,16 +76,27 @@ Table reposts {
   }
 }
 
+Table mentions {
+  postId String [not null, note: '投稿 ID']
+  userId String [not null, note: 'メンションされたユーザーの ID']
+  createdAt DateTime [default: `now()`, not null, note: '作成日時']
+
+  indexes {
+    (postId, userId) [pk]
+  }
+}
+
 Table notifications {
   id String [pk, note: '通知 ID']
   type NotificationType [not null, note: '種類']
   read Boolean [default: false, not null, note: '既読フラグ']
   fromId String [not null, note: '通知を発生させたユーザーの ID']
   toId String [not null, note: '通知先ユーザーの ID']
+  postId String [note: '通知のもとになった投稿の ID（mention のときだけ。follow では null）']
   createdAt DateTime [default: `now()`, not null, note: '作成日時']
 
   indexes {
-    (fromId, toId, type) [unique]
+    (fromId, toId, type, postId) [unique]
   }
 }
 
@@ -106,6 +114,12 @@ Ref reposts_userId_fk: reposts.userId > users.id [delete: cascade]
 
 Ref reposts_postId_fk: reposts.postId > posts.id [delete: cascade]
 
+Ref mentions_postId_fk: mentions.postId > posts.id [delete: cascade]
+
+Ref mentions_userId_fk: mentions.userId > users.id [delete: cascade]
+
 Ref notifications_fromId_fk: notifications.fromId > users.id [delete: cascade]
 
 Ref notifications_toId_fk: notifications.toId > users.id [delete: cascade]
+
+Ref notifications_postId_fk: notifications.postId > posts.id [delete: cascade]

@@ -4,7 +4,7 @@ import * as z from 'zod'
 
 import { DatabaseError } from '@/api/errors'
 import { db } from '@/api/infra'
-import { notifications, users } from '@/db'
+import { notifications, posts, users } from '@/db'
 
 const CreateNotificationInput = z
   .object({
@@ -28,31 +28,33 @@ const CreateNotificationInput = z
   })
 
 /**
- * notifications に通知を 1 件挿入する。今の種類は follow（新しくフォローされた）だけ。
+ * notifications に follow（新しくフォローされた）の通知を 1 件挿入する。
+ * mention の通知は、メンションと一緒に PostService.createMentions が挿入する。
  *
- * id は cuid2 で自動発行し、read は false（未読）で始まる。
- * 同じ相手から同じ種類の通知がすでにあれば何もしない（`(fromId, toId, type)` の一意制約と
- * ON CONFLICT DO NOTHING）。フォロー → 解除 → フォローを繰り返しても、通知は 1 件のまま。
+ * id は cuid2 で自動発行し、read は false（未読）で始まり、postId は NULL になる。
+ * 一意制約 `(fromId, toId, type, postId)` は、postId が NULL の行どうしを別の値として扱う（SQLite の仕様）ので、
+ * follow の重複はこの INSERT では防げない。同じ相手からの follow の通知がすでにあるかは、呼び出し側が
+ * readFollowNotificationExistence で先に確かめる。
  *
  * ```mermaid
  * erDiagram
  *   notifications {
  *     string id PK "通知 ID"
- *     string type "種類（follow）"
+ *     string type "種類（follow / mention）"
  *     boolean read "既読フラグ"
  *     string fromId FK "通知を発生させたユーザー（users.id）"
  *     string toId FK "宛先ユーザー（users.id）"
+ *     string postId FK "通知のもとになった投稿（posts.id。follow では null）"
  *     datetime createdAt "作成日時"
  *   }
  * ```
  *
  * 発行される SQL（id は JS 側の $defaultFn(cuid2)、read は既定値の false（0）、createdAt は JS 側の
- * 現在時刻を `?` でバインドする）:
+ * 現在時刻を `?` でバインドする。postId は渡さないので NULL がそのまま入る）:
  *
  * ```sql
- * INSERT INTO notifications (id, type, read, fromId, toId, createdAt)
- * VALUES (?, ?, ?, ?, ?, ?)
- * ON CONFLICT DO NOTHING
+ * INSERT INTO notifications (id, type, read, fromId, toId, postId, createdAt)
+ * VALUES (?, ?, ?, ?, ?, NULL, ?)
  * ```
  *
  * @param input.type - 通知の種類（follow）
@@ -63,7 +65,76 @@ const CreateNotificationInput = z
  */
 export function createNotification(input: z.infer<typeof CreateNotificationInput>) {
   return Effect.tryPromise({
-    try: () => db.insert(notifications).values(input).onConflictDoNothing(),
+    try: () => db.insert(notifications).values(input),
+    catch: (cause) => new DatabaseError({ cause }),
+  })
+}
+
+const ReadFollowNotificationExistenceInput = z
+  .object({
+    fromId: z.string().meta({
+      description: '通知を発生させたユーザーの ID（フォローした人）。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    toId: z.string().meta({
+      description: '通知の宛先ユーザーの ID（フォローされた人）。',
+      example: 'xgse0sntpq34tdmc1qlu18dn',
+    }),
+  })
+  .readonly()
+  .meta({
+    description: 'follow の通知があるかを確かめる入力',
+    example: { fromId: 'tz4a98xxat96iws9zmbrgj3a', toId: 'xgse0sntpq34tdmc1qlu18dn' },
+  })
+
+/**
+ * fromId から toId への follow の通知が、すでにあるかを確かめる。
+ *
+ * フォロー → 解除 → フォローを繰り返しても通知を 1 件のままにするために、createNotification の前に呼ぶ
+ * （follow の通知は postId が NULL なので、一意制約では重複を防げない）。
+ * 一意インデックス `(fromId, toId, type, postId)` の先頭 3 列で探す。
+ *
+ * ```mermaid
+ * erDiagram
+ *   notifications {
+ *     string id PK "通知 ID"
+ *     string type "種類（follow / mention）"
+ *     string fromId FK "通知を発生させたユーザー（users.id）"
+ *     string toId FK "宛先ユーザー（users.id）"
+ *   }
+ * ```
+ *
+ * 発行される SQL:
+ *
+ * ```sql
+ * SELECT id FROM notifications WHERE (fromId = ? AND toId = ? AND type = ?) LIMIT ?
+ * ```
+ *
+ * @param input.fromId - 通知を発生させたユーザーの ID（フォローした人）
+ * @param input.toId - 通知の宛先ユーザーの ID（フォローされた人）
+ * @returns follow の通知がすでにあれば true を返す Effect
+ * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
+ */
+export function readFollowNotificationExistence(
+  input: z.infer<typeof ReadFollowNotificationExistenceInput>,
+) {
+  const { fromId, toId } = input
+  return Effect.tryPromise({
+    try: async () => {
+      const row = await db
+        .select({ id: notifications.id })
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.fromId, fromId),
+            eq(notifications.toId, toId),
+            eq(notifications.type, 'follow'),
+          ),
+        )
+        .limit(1)
+        .get()
+      return row !== undefined
+    },
     catch: (cause) => new DatabaseError({ cause }),
   })
 }
@@ -93,13 +164,15 @@ const ReadNotificationsByUserInput = z
 /**
  * 閲覧者宛ての通知を、送り主のユーザーと一緒に新しい順で読む（1 ページ分）。
  *
- * notifications を toId で絞り込み、送り主を users と INNER JOIN する。送り主の列は from* として
- * 平らに返るので、makeNotification で入れ子にまとめ直す。
+ * notifications を toId で絞り込み、送り主を users と INNER JOIN する。通知のもとになった投稿
+ * （mention のときだけ postId がある）は posts と LEFT JOIN して本文を取る。送り主の列は from*、
+ * 投稿の列は postId / postText として平らに返るので、makeNotification で入れ子にまとめ直す。
  *
  * ```mermaid
  * erDiagram
  *   users ||--o{ notifications : "fromId で INNER JOIN（送り主）"
  *   users ||--o{ notifications : "toId = 閲覧者 で絞り込み（宛先）"
+ *   posts ||--o{ notifications : "postId で LEFT JOIN（メンションされた投稿）"
  *   users {
  *     string id PK "ユーザー ID"
  *     string username "ユーザー名（登録したときの表記）"
@@ -116,11 +189,16 @@ const ReadNotificationsByUserInput = z
  *   }
  *   notifications {
  *     string id PK "通知 ID"
- *     string type "種類（follow）"
+ *     string type "種類（follow / mention）"
  *     boolean read "既読フラグ"
  *     string fromId FK "通知を発生させたユーザー（users.id）"
  *     string toId FK "宛先ユーザー（users.id）"
+ *     string postId FK "通知のもとになった投稿（posts.id。follow では null）"
  *     datetime createdAt "作成日時"
+ *   }
+ *   posts {
+ *     string id PK "投稿 ID"
+ *     string text "本文（なければ null）"
  *   }
  * ```
  *
@@ -129,17 +207,20 @@ const ReadNotificationsByUserInput = z
  * ```mermaid
  * flowchart TD
  *   N[notifications WHERE toId = userId] --> J{INNER JOIN users ON users.id = fromId}
- *   J --> O[ORDER BY createdAt DESC / cursor より古い行 / limit]
+ *   J --> P{LEFT JOIN posts ON posts.id = postId}
+ *   P --> O[ORDER BY createdAt DESC / cursor より古い行 / limit]
  * ```
  *
  * 発行される SQL（列に別名は付かない。drizzle が select の順に sortAt / fromId / fromUsername / fromFullName /
- * fromProfileImg へ詰め替える）:
+ * fromProfileImg / postId / postText へ詰め替える）:
  *
  * ```sql
  * SELECT notifications.id, notifications.type, notifications.read, notifications.createdAt,
- *   notifications.createdAt, users.id, users.username, users.fullName, users.profileImg
+ *   notifications.createdAt, users.id, users.username, users.fullName, users.profileImg,
+ *   notifications.postId, posts.text
  * FROM notifications
  * INNER JOIN users ON users.id = notifications.fromId
+ * LEFT JOIN posts ON posts.id = notifications.postId
  * WHERE notifications.toId = ?
  *   AND (notifications.createdAt, notifications.id) < (?, ?) -- cursor があるときだけ
  * ORDER BY notifications.createdAt DESC, notifications.id DESC
@@ -150,7 +231,8 @@ const ReadNotificationsByUserInput = z
  * @param input.limit - 1 ページの最大件数
  * @param input.cursor - この位置（前のページの最後の行の並び順の日時と ID）より古い行から読む。省略すると先頭から
  * @returns 通知の行（id / type / read / createdAt、並び順のキー sortAt（DB に保存されている createdAt の文字列そのまま）、
- *   送り主の fromId / fromUsername / fromFullName / fromProfileImg）の配列を返す Effect
+ *   送り主の fromId / fromUsername / fromFullName / fromProfileImg、投稿の postId / postText（follow では
+ *   どちらも null）の配列を返す Effect
  * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
  */
 export function readNotificationsByUser(input: z.infer<typeof ReadNotificationsByUserInput>) {
@@ -168,9 +250,12 @@ export function readNotificationsByUser(input: z.infer<typeof ReadNotificationsB
           fromUsername: users.username,
           fromFullName: users.fullName,
           fromProfileImg: users.profileImg,
+          postId: notifications.postId,
+          postText: posts.text,
         })
         .from(notifications)
         .innerJoin(users, eq(users.id, notifications.fromId))
+        .leftJoin(posts, eq(posts.id, notifications.postId))
         .where(
           and(
             eq(notifications.toId, userId),
@@ -256,10 +341,11 @@ const DeleteNotificationsByUserInput = z
  * erDiagram
  *   notifications {
  *     string id PK "通知 ID"
- *     string type "種類（follow）"
+ *     string type "種類（follow / mention）"
  *     boolean read "既読フラグ"
  *     string fromId FK "通知を発生させたユーザー（users.id）"
  *     string toId FK "宛先ユーザー（users.id）"
+ *     string postId FK "通知のもとになった投稿（posts.id。follow では null）"
  *     datetime createdAt "作成日時"
  *   }
  * ```
@@ -301,10 +387,11 @@ const UpdateNotificationsReadByUserInput = z
  * erDiagram
  *   notifications {
  *     string id PK "通知 ID"
- *     string type "種類（follow）"
+ *     string type "種類（follow / mention）"
  *     boolean read "既読フラグ"
  *     string fromId FK "通知を発生させたユーザー（users.id）"
  *     string toId FK "宛先ユーザー（users.id）"
+ *     string postId FK "通知のもとになった投稿（posts.id。follow では null）"
  *     datetime createdAt "作成日時"
  *   }
  * ```

@@ -12,13 +12,75 @@ import type { Env } from '@/api/lib'
 import type {
   deleteUsersMeRoute,
   deleteUsersUsernameFollowRoute,
+  getUsersRoute,
   getUsersSuggestedRoute,
+  getUsersUsernameFollowersRoute,
+  getUsersUsernameFollowingRoute,
   getUsersUsernameRoute,
   patchUsersMeRoute,
   putUsersUsernameFollowRoute,
 } from '@/api/routes'
-import { AuthUserSchema, UserProfileListSchema, UserProfileSchema } from '@/api/routes'
+import {
+  AuthUserSchema,
+  UserProfileListSchema,
+  UserProfilePageSchema,
+  UserProfileSchema,
+  UserSummaryListSchema,
+} from '@/api/routes'
 import * as UserUseCase from '@/api/usecases'
+
+/**
+ * `GET /users?q=` ハンドラ。ユーザー名の先頭が q に一致するユーザーの一覧を返す（メンションの補完の候補）。
+ *
+ * エラーの対応: DatabaseError → 503。一致するユーザーがいなければ空配列で 200 になる。エラーは RFC 9457 の problem document（`application/problem+json`）で返す。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant C as Client
+ *   participant H as Handler
+ *   participant U as UseCase
+ *   C->>H: GET /users?q=
+ *   H->>U: readUsers（q → prefix）
+ *   alt 成功
+ *     U-->>H: UserSummary[]
+ *     H-->>C: 200 UserSummary[]
+ *   else D1 の障害
+ *     U-->>H: DatabaseError
+ *     Note over H: cause をログに出す
+ *     H-->>C: 503 Service Unavailable
+ *   end
+ *   Note over H: 成功時は UserSummaryListSchema.parse でレスポンスを検証する。<br/>契約とずれていれば例外になり、app.onError が 500 を返す
+ * ```
+ */
+export const getUsersRouteHandler: RouteHandler<typeof getUsersRoute, Env> = (c) => {
+  const data = c.req.valid('query')
+  return Effect.runPromise(
+    Effect.matchEffect(UserUseCase.readUsers({ prefix: data.q }), {
+      onSuccess: (value) => Effect.succeed(c.json(UserSummaryListSchema.parse(value), 200)),
+      onFailure: (error) =>
+        Match.value(error).pipe(
+          Match.tag('DatabaseError', (error) =>
+            Effect.logError('database error', error.cause).pipe(
+              Effect.as(
+                c.json(
+                  {
+                    type: '/problems/service-unavailable',
+                    title: 'Service Unavailable',
+                    status: 503,
+                    detail: '一時的にサービスを利用できません。時間をおいて再度お試しください。',
+                    instance: c.req.path,
+                  } as const,
+                  503,
+                  { 'Content-Type': 'application/problem+json' },
+                ),
+              ),
+            ),
+          ),
+          Match.exhaustive,
+        ),
+    }),
+  )
+}
 
 /**
  * `GET /users/suggested` ハンドラ。ログイン中ユーザーへのおすすめユーザーの一覧を返す。
@@ -638,5 +700,171 @@ export const deleteUsersMeRouteHandler: RouteHandler<typeof deleteUsersMeRoute, 
           Match.exhaustive,
         ),
     }),
+  )
+}
+
+/**
+ * `GET /users/{username}/followers` ハンドラ。このユーザーのフォロワーを 1 ページ分、次のページのカーソルを付けて返す。
+ *
+ * エラーの対応: NotFoundError → 404 / DatabaseError → 503。エラーは RFC 9457 の problem document（`application/problem+json`）で返す。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant C as Client
+ *   participant H as Handler
+ *   participant U as UseCase
+ *   C->>H: GET /users/{username}/followers?cursor=&rows=
+ *   H->>U: readFollows（relation = followers, viewerId = c.var.user.id）
+ *   alt 成功
+ *     U-->>H: { items, nextCursor }
+ *     H-->>C: 200 UserProfilePage
+ *   else ユーザーが存在しない
+ *     U-->>H: NotFoundError
+ *     H-->>C: 404 Not Found
+ *   else D1 の障害
+ *     U-->>H: DatabaseError
+ *     Note over H: cause をログに出す
+ *     H-->>C: 503 Service Unavailable
+ *   end
+ *   Note over H: 成功時は UserProfilePageSchema.parse でレスポンスを検証する。<br/>契約とずれていれば例外になり、app.onError が 500 を返す
+ * ```
+ */
+export const getUsersUsernameFollowersRouteHandler: RouteHandler<
+  typeof getUsersUsernameFollowersRoute,
+  Env
+> = (c) => {
+  const data = { ...c.req.valid('param'), ...c.req.valid('query') }
+  return Effect.runPromise(
+    Effect.matchEffect(
+      UserUseCase.readFollows({
+        username: data.username,
+        relation: 'followers',
+        cursor: data.cursor,
+        rows: data.rows,
+        viewerId: c.var.user.id,
+      }),
+      {
+        onSuccess: (value) => Effect.succeed(c.json(UserProfilePageSchema.parse(value), 200)),
+        onFailure: (error) =>
+          Match.value(error).pipe(
+            Match.tag('NotFoundError', (error) =>
+              Effect.succeed(
+                c.json(
+                  {
+                    type: '/problems/not-found',
+                    title: 'Not Found',
+                    status: 404,
+                    detail: error.message,
+                    instance: c.req.path,
+                  } as const,
+                  404,
+                  { 'Content-Type': 'application/problem+json' },
+                ),
+              ),
+            ),
+            Match.tag('DatabaseError', (error) =>
+              Effect.logError('database error', error.cause).pipe(
+                Effect.as(
+                  c.json(
+                    {
+                      type: '/problems/service-unavailable',
+                      title: 'Service Unavailable',
+                      status: 503,
+                      detail: '一時的にサービスを利用できません。時間をおいて再度お試しください。',
+                      instance: c.req.path,
+                    } as const,
+                    503,
+                    { 'Content-Type': 'application/problem+json' },
+                  ),
+                ),
+              ),
+            ),
+            Match.exhaustive,
+          ),
+      },
+    ),
+  )
+}
+
+/**
+ * `GET /users/{username}/following` ハンドラ。このユーザーがフォロー中のユーザーを 1 ページ分、次のページのカーソルを付けて返す。
+ *
+ * エラーの対応: NotFoundError → 404 / DatabaseError → 503。エラーは RFC 9457 の problem document（`application/problem+json`）で返す。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant C as Client
+ *   participant H as Handler
+ *   participant U as UseCase
+ *   C->>H: GET /users/{username}/following?cursor=&rows=
+ *   H->>U: readFollows（relation = following, viewerId = c.var.user.id）
+ *   alt 成功
+ *     U-->>H: { items, nextCursor }
+ *     H-->>C: 200 UserProfilePage
+ *   else ユーザーが存在しない
+ *     U-->>H: NotFoundError
+ *     H-->>C: 404 Not Found
+ *   else D1 の障害
+ *     U-->>H: DatabaseError
+ *     Note over H: cause をログに出す
+ *     H-->>C: 503 Service Unavailable
+ *   end
+ *   Note over H: 成功時は UserProfilePageSchema.parse でレスポンスを検証する。<br/>契約とずれていれば例外になり、app.onError が 500 を返す
+ * ```
+ */
+export const getUsersUsernameFollowingRouteHandler: RouteHandler<
+  typeof getUsersUsernameFollowingRoute,
+  Env
+> = (c) => {
+  const data = { ...c.req.valid('param'), ...c.req.valid('query') }
+  return Effect.runPromise(
+    Effect.matchEffect(
+      UserUseCase.readFollows({
+        username: data.username,
+        relation: 'following',
+        cursor: data.cursor,
+        rows: data.rows,
+        viewerId: c.var.user.id,
+      }),
+      {
+        onSuccess: (value) => Effect.succeed(c.json(UserProfilePageSchema.parse(value), 200)),
+        onFailure: (error) =>
+          Match.value(error).pipe(
+            Match.tag('NotFoundError', (error) =>
+              Effect.succeed(
+                c.json(
+                  {
+                    type: '/problems/not-found',
+                    title: 'Not Found',
+                    status: 404,
+                    detail: error.message,
+                    instance: c.req.path,
+                  } as const,
+                  404,
+                  { 'Content-Type': 'application/problem+json' },
+                ),
+              ),
+            ),
+            Match.tag('DatabaseError', (error) =>
+              Effect.logError('database error', error.cause).pipe(
+                Effect.as(
+                  c.json(
+                    {
+                      type: '/problems/service-unavailable',
+                      title: 'Service Unavailable',
+                      status: 503,
+                      detail: '一時的にサービスを利用できません。時間をおいて再度お試しください。',
+                      instance: c.req.path,
+                    } as const,
+                    503,
+                    { 'Content-Type': 'application/problem+json' },
+                  ),
+                ),
+              ),
+            ),
+            Match.exhaustive,
+          ),
+      },
+    ),
   )
 }

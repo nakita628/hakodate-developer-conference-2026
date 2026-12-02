@@ -1,7 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import type { EmojiClickData } from 'emoji-picker-react'
-import { lazy, Suspense, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useDeferredValue, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import toast from 'react-hot-toast'
 import { BsEmojiSmileFill } from 'react-icons/bs'
 import { CiImageOn } from 'react-icons/ci'
@@ -9,9 +10,53 @@ import { IoCloseSharp } from 'react-icons/io5'
 
 import { Avatar } from '@/components/ui/Avatar'
 import { SubmitButton } from '@/components/ui/SubmitButton'
-import { getPostsKey, usePostPosts, useSuspenseAuthMe } from '@/hooks'
+import { getPostsKey, usePostPosts, useSuspenseAuthMe, useUsers } from '@/hooks'
+
+import { MENTION_RE, MentionSuggestions } from './MentionSuggestions'
 
 const MAX_TEXT_LENGTH = 280
+const MAX_MENTIONS = 10
+
+/**
+ * 本文に書かれたメンション（`@ユーザー名`）の人数を数える。同じユーザーは 1 人と数え、大文字・小文字は区別しない。
+ * 実在しないユーザー名も数える（サーバーの入口の検証と同じ数え方）。
+ *
+ * @param text - 入力欄の本文
+ * @returns メンションの人数
+ *
+ * @example
+ * ```ts
+ * readMentionCount('@alice @Bob @ALICE mail@example.com') // => 2
+ * ```
+ */
+function readMentionCount(text: string) {
+  return new Set(Array.from(text.matchAll(MENTION_RE), (match) => (match[1] ?? '').toLowerCase()))
+    .size
+}
+
+/**
+ * 入力中のメンション（カーソルの直前にある、書きかけの `@ユーザー名`）を読み取る。
+ *
+ * `@` の直前が英数字・アンダースコア・`@`・`/`・`.` のもの（メールアドレスや URL の一部）は、サーバーも
+ * メンションとして扱わないので読まない。`@` の直後からカーソルまでが、英数字とアンダースコア 15 文字以内で
+ * あること。
+ *
+ * @param text - 入力欄の本文
+ * @param caret - カーソルの位置（`selectionStart`）
+ * @returns `@` の位置（`start`）と、`@` のあとに打った文字（`query`。まだ打っていなければ空文字）。
+ *   カーソルがメンションの途中になければ null
+ *
+ * @example
+ * ```ts
+ * readMentionQuery('こんにちは @al', 10) // => { start: 6, query: 'al' }
+ * readMentionQuery('mail@ex', 7) // => null
+ * ```
+ */
+function readMentionQuery(text: string, caret: number) {
+  const match = /(?<![A-Za-z0-9_@/.])@([A-Za-z0-9_]{0,15})$/u.exec(text.slice(0, caret))
+  if (match === null) return null
+  return { start: match.index, query: match[1] ?? '' } as const
+}
 
 const EmojiPicker = lazy(async () => {
   const { default: Picker, Theme } = await import('emoji-picker-react')
@@ -32,6 +77,13 @@ const EmojiPicker = lazy(async () => {
  *   各一覧）がすべて古い扱いになり、画面に出ているものはすぐ取り直される
  * - 失敗時: 入力はそのまま残し、「ポストできませんでした」をトースト表示する
  * - 本文も画像もないときは送信しない。送信中のボタン表示は `<form action>` の `useFormStatus()` に任せる
+ * - メンションの補完: 本文に `@` と文字を打つと、`useUsers({ query: { q } })`（`GET /api/users?q=`。
+ *   キーは `['users', '/users', { query: { q } }]`）で、ユーザー名の先頭が一致するユーザーを入力欄の下に出す。
+ *   ↑ ↓ で選び、Enter か Tab（またはクリック）で `@ユーザー名 ` に置き換える。Escape で閉じる。
+ *   打つたびに通信が走らないよう、検索語は `useDeferredValue` で遅らせ、同じ検索語の結果は 1 分間キャッシュを使う。
+ *   次の結果が届くまでは前の候補を出したままにする（`keepPreviousData`）。日本語入力の変換中のキーは補完に使わない
+ * - メンション（`@ユーザー名`）が {@link MAX_MENTIONS} 人を超えたら、同じように入力欄の下にエラーを出し、送信しない
+ *   （同じユーザーは 1 人と数える。サーバーも同じ数え方で 422 にする）
  * - 本文が {@link MAX_TEXT_LENGTH} 文字（前後の空白を除く）を超えたら入力欄の下にエラーを出し、送信しない。
  *   サーバーも同じ上限で弾くが、送ってから失敗のトーストを見せるより入力中に気づけるほうがよいため
  *
@@ -63,8 +115,48 @@ export function CreatePost() {
   const [img, setImg] = useState<{ readonly file: File; readonly preview: string } | null>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const imgRef = useRef<HTMLInputElement>(null)
+  const textRef = useRef<HTMLTextAreaElement>(null)
   const textId = useId()
+  const mentionListId = useId()
   const isTooLong = text.trim().length > MAX_TEXT_LENGTH
+  const hasTooManyMentions = readMentionCount(text) > MAX_MENTIONS
+
+  // 入力中のメンション（カーソルの直前の `@al`）。Escape で閉じたものは、`@` の位置で覚えておいて出さない
+  const [caret, setCaret] = useState(0)
+  const [dismissedStart, setDismissedStart] = useState<number | null>(null)
+  const [active, setActive] = useState<{ readonly query: string; readonly index: number }>({
+    query: '',
+    index: 0,
+  })
+  const mention = readMentionQuery(text, caret)
+  const mentionQuery = mention !== null && mention.start !== dismissedStart ? mention.query : ''
+  const deferredQuery = useDeferredValue(mentionQuery)
+  const { data: candidates = [] } = useUsers(
+    { query: { q: deferredQuery } },
+    {
+      query: {
+        enabled: deferredQuery !== '',
+        staleTime: 1000 * 60,
+        placeholderData: keepPreviousData,
+        retry: false,
+      },
+    },
+  )
+  const mentionOpen = mention !== null && mentionQuery !== '' && candidates.length > 0
+  const activeIndex =
+    active.query === mentionQuery ? Math.min(active.index, candidates.length - 1) : 0
+
+  /** 入力中の `@al` を `@ユーザー名 ` に置き換え、カーソルをその直後に置く */
+  function selectMention(username: string) {
+    if (mention === null) return
+    const before = `${text.slice(0, mention.start)}@${username} `
+    // 値を書き換えるとカーソルは末尾へ飛ぶので、先に描画を済ませてから置き直す
+    flushSync(() => {
+      setText(before + text.slice(caret))
+      setCaret(before.length)
+    })
+    textRef.current?.setSelectionRange(before.length, before.length)
+  }
 
   return (
     <div className="flex items-start gap-4 border-b border-gray-700 p-4">
@@ -80,7 +172,7 @@ export function CreatePost() {
         className="flex w-full flex-col gap-2"
         action={async () => {
           const hasText = text.trim() !== ''
-          if ((!hasText && img === null) || isTooLong) return
+          if ((!hasText && img === null) || isTooLong || hasTooManyMentions) return
           try {
             await createPost.mutateAsync({
               form: {
@@ -100,15 +192,60 @@ export function CreatePost() {
         <label htmlFor={textId} className="sr-only">
           ポストの本文
         </label>
-        <textarea
-          id={textId}
-          className="w-full resize-none border-none bg-transparent text-lg outline-none"
-          placeholder="いまどうしてる？"
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value)
-          }}
-        />
+        <div className="relative">
+          <textarea
+            id={textId}
+            ref={textRef}
+            aria-autocomplete="list"
+            aria-controls={mentionOpen ? mentionListId : undefined}
+            aria-activedescendant={mentionOpen ? `${mentionListId}-${activeIndex}` : undefined}
+            className="w-full resize-none border-none bg-transparent text-lg outline-none"
+            placeholder="いまどうしてる？"
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value)
+              setCaret(event.target.selectionStart)
+              setDismissedStart(null)
+            }}
+            onSelect={(event) => {
+              setCaret(event.currentTarget.selectionStart)
+            }}
+            onKeyDown={(event) => {
+              if (!mentionOpen || event.nativeEvent.isComposing) return
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault()
+                const step = event.key === 'ArrowDown' ? 1 : -1
+                setActive({
+                  query: mentionQuery,
+                  index: (activeIndex + step + candidates.length) % candidates.length,
+                })
+                return
+              }
+              if (event.key === 'Enter' || event.key === 'Tab') {
+                const candidate = candidates[activeIndex]
+                if (candidate === undefined) return
+                event.preventDefault()
+                selectMention(candidate.username)
+                return
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                setDismissedStart(mention.start)
+              }
+            }}
+          />
+          {mentionOpen && (
+            <MentionSuggestions
+              id={mentionListId}
+              users={candidates}
+              activeIndex={activeIndex}
+              onSelect={selectMention}
+            />
+          )}
+        </div>
+        {hasTooManyMentions && (
+          <p className="text-sm text-red-500">メンションは {MAX_MENTIONS} 人までにしてください</p>
+        )}
         {isTooLong && (
           <p className="text-sm text-red-500">
             本文は {MAX_TEXT_LENGTH} 文字以内で入力してください
@@ -185,6 +322,7 @@ export function CreatePost() {
                       <EmojiPicker
                         onEmojiClick={(emojiData) => {
                           setText((t) => t + emojiData.emoji)
+                          setCaret(text.length + emojiData.emoji.length)
                         }}
                       />
                     </Suspense>
@@ -203,7 +341,11 @@ export function CreatePost() {
               if (file !== undefined) setImg({ file, preview: URL.createObjectURL(file) })
             }}
           />
-          <SubmitButton size="sm" pendingText="ポスト中..." disabled={isTooLong}>
+          <SubmitButton
+            size="sm"
+            pendingText="ポスト中..."
+            disabled={isTooLong || hasTooManyMentions}
+          >
             ポストする
           </SubmitButton>
         </div>

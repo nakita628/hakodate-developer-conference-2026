@@ -1192,6 +1192,113 @@ SessionCookieAuth
 
 <h1 id="x-api-users">users</h1>
 
+## readUsers
+
+<a id="opIdreadUsers"></a>
+
+> Code samples
+
+```bash
+curl 'http://localhost:8787/api/users?q=string' \
+  -H 'Accept: application/json' \
+  -H "Cookie: __Host-access=${API_KEY}"
+```
+
+`GET /users`
+
+ユーザー名の先頭が q に一致するユーザーを、ユーザー名の順に 8 人まで返す（大文字・小文字は区別しない）。認証必須。
+投稿フォームで `@` に続けて打った文字から、メンションの候補を出すのに使う。一致するユーザーがいなければ空配列。
+
+<h3 id="readusers-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|q|query|[usernamePrefix](#schemausernameprefix)|true|ユーザー名の先頭の文字（`@al` まで打ったときの `al`）|
+
+> Example responses
+
+> 200 Response
+
+```json
+[
+  {
+    "id": "kx9a2b3c4d5e6f7g8h9i0j1k",
+    "username": "alice",
+    "fullName": "Alice",
+    "profileImg": "/api/media/avatars/kx9a2b3c4d5e6f7g8h9i0j1k"
+  }
+]
+```
+
+> 401 Response
+
+```json
+{
+  "type": "/problems/unauthorized",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "ログインが必要です",
+  "instance": "/api/auth/me"
+}
+```
+
+> 422 Response
+
+```json
+{
+  "type": "/problems/validation-failed",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
+  "instance": "/api/auth/signup",
+  "errors": [
+    {
+      "field": "username",
+      "message": "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください"
+    }
+  ]
+}
+```
+
+> 500 Response
+
+```json
+{
+  "type": "/problems/internal-server-error",
+  "title": "Internal Server Error",
+  "status": 500,
+  "detail": "予期しないエラーが発生しました。",
+  "instance": "/api/posts"
+}
+```
+
+> 503 Response
+
+```json
+{
+  "type": "/problems/service-unavailable",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "一時的にサービスを利用できません。時間をおいて再度お試しください。",
+  "instance": "/api/posts"
+}
+```
+
+<h3 id="readusers-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|200|OK|The request has succeeded.|[UserSummaryList](#schemausersummarylist)|
+|401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
+|422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
+|500|Internal Server Error|500 Internal Server Error（`application/problem+json`）|[InternalServerProblem](#schemainternalserverproblem)|
+|503|Service Unavailable|503 Service Unavailable（`application/problem+json`）|[ServiceUnavailableProblem](#schemaserviceunavailableproblem)|
+
+<aside class="warning">
+To perform this operation, you must be authenticated by means of one of the following methods:
+SessionCookieAuth
+</aside>
+
 ## readSuggestedUsers
 
 <a id="opIdreadSuggestedUsers"></a>
@@ -1393,6 +1500,244 @@ curl http://localhost:8787/api/users/string \
 |Status|Meaning|Description|Schema|
 |---|---|---|---|
 |200|OK|The request has succeeded.|[UserProfile](#schemauserprofile)|
+|401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
+|404|Not Found|404 Not Found（`application/problem+json`）|[NotFoundProblem](#schemanotfoundproblem)|
+|422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
+|500|Internal Server Error|500 Internal Server Error（`application/problem+json`）|[InternalServerProblem](#schemainternalserverproblem)|
+|503|Service Unavailable|503 Service Unavailable（`application/problem+json`）|[ServiceUnavailableProblem](#schemaserviceunavailableproblem)|
+
+<aside class="warning">
+To perform this operation, you must be authenticated by means of one of the following methods:
+SessionCookieAuth
+</aside>
+
+## readFollowers
+
+<a id="opIdreadFollowers"></a>
+
+> Code samples
+
+```bash
+curl 'http://localhost:8787/api/users/string/followers?rows=1' \
+  -H 'Accept: application/json' \
+  -H "Cookie: __Host-access=${API_KEY}"
+```
+
+`GET /users/{username}/followers`
+
+このユーザーをフォローしているユーザー（フォロワー）の一覧。フォローした日時の新しい順、ページング。認証必須。
+各ユーザーの isFollowing は、閲覧者がそのユーザーをフォローしているか。
+`x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。
+
+<h3 id="readfollowers-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|username|path|[username](#schemausername)|true|フォロワーを一覧するユーザーのユーザー名|
+|cursor|query|[cursor](#schemacursor)|false|前のページの `nextCursor`（省略すると先頭から）|
+|rows|query|[rows](#schemarows)|true|1 ページの件数（1〜50）|
+
+> Example responses
+
+> 200 Response
+
+```json
+{
+  "items": [],
+  "nextCursor": null
+}
+```
+
+> 401 Response
+
+```json
+{
+  "type": "/problems/unauthorized",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "ログインが必要です",
+  "instance": "/api/auth/me"
+}
+```
+
+> 404 Response
+
+```json
+{
+  "type": "/problems/not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "リソースが見つかりません。",
+  "instance": "/api/posts"
+}
+```
+
+> 422 Response
+
+```json
+{
+  "type": "/problems/validation-failed",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
+  "instance": "/api/auth/signup",
+  "errors": [
+    {
+      "field": "username",
+      "message": "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください"
+    }
+  ]
+}
+```
+
+> 500 Response
+
+```json
+{
+  "type": "/problems/internal-server-error",
+  "title": "Internal Server Error",
+  "status": 500,
+  "detail": "予期しないエラーが発生しました。",
+  "instance": "/api/posts"
+}
+```
+
+> 503 Response
+
+```json
+{
+  "type": "/problems/service-unavailable",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "一時的にサービスを利用できません。時間をおいて再度お試しください。",
+  "instance": "/api/posts"
+}
+```
+
+<h3 id="readfollowers-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|200|OK|The request has succeeded.|[UserProfilePage](#schemauserprofilepage)|
+|401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
+|404|Not Found|404 Not Found（`application/problem+json`）|[NotFoundProblem](#schemanotfoundproblem)|
+|422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
+|500|Internal Server Error|500 Internal Server Error（`application/problem+json`）|[InternalServerProblem](#schemainternalserverproblem)|
+|503|Service Unavailable|503 Service Unavailable（`application/problem+json`）|[ServiceUnavailableProblem](#schemaserviceunavailableproblem)|
+
+<aside class="warning">
+To perform this operation, you must be authenticated by means of one of the following methods:
+SessionCookieAuth
+</aside>
+
+## readFollowing
+
+<a id="opIdreadFollowing"></a>
+
+> Code samples
+
+```bash
+curl 'http://localhost:8787/api/users/string/following?rows=1' \
+  -H 'Accept: application/json' \
+  -H "Cookie: __Host-access=${API_KEY}"
+```
+
+`GET /users/{username}/following`
+
+このユーザーがフォローしているユーザー（フォロー中）の一覧。フォローした日時の新しい順、ページング。認証必須。
+各ユーザーの isFollowing は、閲覧者がそのユーザーをフォローしているか。
+`x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。
+
+<h3 id="readfollowing-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|username|path|[username](#schemausername)|true|フォロー中を一覧するユーザーのユーザー名|
+|cursor|query|[cursor](#schemacursor)|false|前のページの `nextCursor`（省略すると先頭から）|
+|rows|query|[rows](#schemarows)|true|1 ページの件数（1〜50）|
+
+> Example responses
+
+> 200 Response
+
+```json
+{
+  "items": [],
+  "nextCursor": null
+}
+```
+
+> 401 Response
+
+```json
+{
+  "type": "/problems/unauthorized",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "ログインが必要です",
+  "instance": "/api/auth/me"
+}
+```
+
+> 404 Response
+
+```json
+{
+  "type": "/problems/not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "リソースが見つかりません。",
+  "instance": "/api/posts"
+}
+```
+
+> 422 Response
+
+```json
+{
+  "type": "/problems/validation-failed",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
+  "instance": "/api/auth/signup",
+  "errors": [
+    {
+      "field": "username",
+      "message": "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください"
+    }
+  ]
+}
+```
+
+> 500 Response
+
+```json
+{
+  "type": "/problems/internal-server-error",
+  "title": "Internal Server Error",
+  "status": 500,
+  "detail": "予期しないエラーが発生しました。",
+  "instance": "/api/posts"
+}
+```
+
+> 503 Response
+
+```json
+{
+  "type": "/problems/service-unavailable",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "一時的にサービスを利用できません。時間をおいて再度お試しください。",
+  "instance": "/api/posts"
+}
+```
+
+<h3 id="readfollowing-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|200|OK|The request has succeeded.|[UserProfilePage](#schemauserprofilepage)|
 |401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
 |404|Not Found|404 Not Found（`application/problem+json`）|[NotFoundProblem](#schemanotfoundproblem)|
 |422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
@@ -2151,6 +2496,8 @@ curl http://localhost:8787/api/posts \
 `POST /posts`
 
 投稿を作成する。認証必須。text か img のどちらかが必要（なければ 400）。
+本文の `@ユーザー名` のうち実在するユーザーをメンションとして記録し、自分以外には通知を送る。
+メンションが 10 人を超える本文は 422。
 
 > Body parameter
 
@@ -2184,6 +2531,7 @@ img: string
   },
   "repostCount": 3,
   "reposted": false,
+  "mentions": [],
   "createdAt": "2024-01-01T00:00:00.000Z",
   "updatedAt": "2024-01-01T00:00:00.000Z"
 }
@@ -2323,6 +2671,7 @@ curl http://localhost:8787/api/posts/string \
   },
   "repostCount": 3,
   "reposted": false,
+  "mentions": [],
   "createdAt": "2024-01-01T00:00:00.000Z",
   "updatedAt": "2024-01-01T00:00:00.000Z"
 }
@@ -2570,6 +2919,7 @@ curl http://localhost:8787/api/posts/string/repost \
   },
   "repostCount": 3,
   "reposted": false,
+  "mentions": [],
   "createdAt": "2024-01-01T00:00:00.000Z",
   "updatedAt": "2024-01-01T00:00:00.000Z"
 }
@@ -2697,6 +3047,7 @@ curl http://localhost:8787/api/posts/string/repost \
   },
   "repostCount": 3,
   "reposted": false,
+  "mentions": [],
   "createdAt": "2024-01-01T00:00:00.000Z",
   "updatedAt": "2024-01-01T00:00:00.000Z"
 }
@@ -4079,6 +4430,68 @@ X にならい、英数字とアンダースコアのみ・15 文字以内。
 |title|Not Found|
 |status|404|
 
+<h2 id="tocS_usernamePrefix">usernamePrefix</h2>
+<!-- backwards compatibility -->
+<a id="schemausernameprefix"></a>
+<a id="schema_usernamePrefix"></a>
+<a id="tocSusernameprefix"></a>
+<a id="tocsusernameprefix"></a>
+
+```json
+"string"
+```
+
+ユーザー名の補完に使う検索語。ユーザー名の先頭の何文字か（`@al` まで打ったときの `al`）。
+使える文字と長さは username と同じ。大文字・小文字は区別しない。
+
+<h2 id="tocS_UserSummary">UserSummary</h2>
+<!-- backwards compatibility -->
+<a id="schemausersummary"></a>
+<a id="schema_UserSummary"></a>
+<a id="tocSusersummary"></a>
+<a id="tocsusersummary"></a>
+
+```json
+{
+  "id": "kx9a2b3c4d5e6f7g8h9i0j1k",
+  "username": "alice",
+  "fullName": "Alice",
+  "profileImg": "/api/media/avatars/kx9a2b3c4d5e6f7g8h9i0j1k"
+}
+```
+
+投稿に埋め込む軽量なユーザー表現。
+エッジのペイロードを小さく保つため、フォロワー一覧のような重いデータは意図的に含めない。
+
+### Properties
+
+|Name|Type|Required|Restrictions|Description|
+|---|---|---|---|---|
+|id|object|true|none|ユーザー ID|
+|username|object|true|none|ユーザー名|
+|fullName|string|true|none|表示名|
+|profileImg|string \| null|true|none|プロフィール画像の配信 URL（`/api/media/…`。未設定なら null）|
+
+<h2 id="tocS_UserSummaryList">UserSummaryList</h2>
+<!-- backwards compatibility -->
+<a id="schemausersummarylist"></a>
+<a id="schema_UserSummaryList"></a>
+<a id="tocSusersummarylist"></a>
+<a id="tocsusersummarylist"></a>
+
+```json
+[
+  {
+    "id": "kx9a2b3c4d5e6f7g8h9i0j1k",
+    "username": "alice",
+    "fullName": "Alice",
+    "profileImg": "/api/media/avatars/kx9a2b3c4d5e6f7g8h9i0j1k"
+  }
+]
+```
+
+ユーザーの概要の一覧（ユーザー名の補完の候補・投稿のメンションなど）
+
 <h2 id="tocS_UserProfile">UserProfile</h2>
 <!-- backwards compatibility -->
 <a id="schemauserprofile"></a>
@@ -4146,6 +4559,58 @@ X にならい、英数字とアンダースコアのみ・15 文字以内。
 ```
 
 プロフィール一覧（おすすめユーザーなど）
+
+<h2 id="tocS_cursor">cursor</h2>
+<!-- backwards compatibility -->
+<a id="schemacursor"></a>
+<a id="schema_cursor"></a>
+<a id="tocScursor"></a>
+<a id="tocscursor"></a>
+
+```json
+"string"
+```
+
+次のページを取るためのカーソル。前のレスポンスの `nextCursor` をそのまま渡す（中身は見ない前提）。
+省略すると先頭から返す。形は「最後の行の日時（UTC、ミリ秒まで）_ID」。形が違えば入口で 422 にする。
+
+<h2 id="tocS_rows">rows</h2>
+<!-- backwards compatibility -->
+<a id="schemarows"></a>
+<a id="schema_rows"></a>
+<a id="tocSrows"></a>
+<a id="tocsrows"></a>
+
+```json
+1
+```
+
+1 ページあたりの件数（1〜50）。既定は 20。ほかの数値と取り違えないよう brand を付ける。
+D1 は 1 つのクエリに渡せるパラメータが 100 個までなので、投稿 ID を一覧で渡すクエリが
+それを超えないよう上限を 50 にする。
+
+<h2 id="tocS_UserProfilePage">UserProfilePage</h2>
+<!-- backwards compatibility -->
+<a id="schemauserprofilepage"></a>
+<a id="schema_UserProfilePage"></a>
+<a id="tocSuserprofilepage"></a>
+<a id="tocsuserprofilepage"></a>
+
+```json
+{
+  "items": [],
+  "nextCursor": null
+}
+```
+
+プロフィール一覧の 1 ページ（フォロー中・フォロワーの一覧）。
+
+### Properties
+
+|Name|Type|Required|Restrictions|Description|
+|---|---|---|---|---|
+|items|[UserProfileList](#schemauserprofilelist)|true|none|このページのユーザー（フォローした日時の新しい順）|
+|nextCursor|string \| null|true|none|次のページのカーソル。もうなければ null|
 
 <h2 id="tocS_bio">bio</h2>
 <!-- backwards compatibility -->
@@ -4228,35 +4693,6 @@ newPassword を取り違える（新しい方で照合する・古い方を保�
 
 投稿一覧のフィードの種類。
 
-<h2 id="tocS_cursor">cursor</h2>
-<!-- backwards compatibility -->
-<a id="schemacursor"></a>
-<a id="schema_cursor"></a>
-<a id="tocScursor"></a>
-<a id="tocscursor"></a>
-
-```json
-"string"
-```
-
-次のページを取るためのカーソル。前のレスポンスの `nextCursor` をそのまま渡す（中身は見ない前提）。
-省略すると先頭から返す。形は「最後の行の日時（UTC、ミリ秒まで）_ID」。形が違えば入口で 422 にする。
-
-<h2 id="tocS_rows">rows</h2>
-<!-- backwards compatibility -->
-<a id="schemarows"></a>
-<a id="schema_rows"></a>
-<a id="tocSrows"></a>
-<a id="tocsrows"></a>
-
-```json
-1
-```
-
-1 ページあたりの件数（1〜50）。既定は 20。ほかの数値と取り違えないよう brand を付ける。
-D1 は 1 つのクエリに渡せるパラメータが 100 個までなので、投稿 ID を一覧で渡すクエリが
-それを超えないよう上限を 50 にする。
-
 <h2 id="tocS_postId">postId</h2>
 <!-- backwards compatibility -->
 <a id="schemapostid"></a>
@@ -4269,34 +4705,6 @@ D1 は 1 つのクエリに渡せるパラメータが 100 個までなので、
 ```
 
 投稿 ID（サーバー発行の cuid2、英数字 24 文字）。
-
-<h2 id="tocS_UserSummary">UserSummary</h2>
-<!-- backwards compatibility -->
-<a id="schemausersummary"></a>
-<a id="schema_UserSummary"></a>
-<a id="tocSusersummary"></a>
-<a id="tocsusersummary"></a>
-
-```json
-{
-  "id": "kx9a2b3c4d5e6f7g8h9i0j1k",
-  "username": "alice",
-  "fullName": "Alice",
-  "profileImg": "/api/media/avatars/kx9a2b3c4d5e6f7g8h9i0j1k"
-}
-```
-
-投稿に埋め込む軽量なユーザー表現。
-エッジのペイロードを小さく保つため、フォロワー一覧のような重いデータは意図的に含めない。
-
-### Properties
-
-|Name|Type|Required|Restrictions|Description|
-|---|---|---|---|---|
-|id|object|true|none|ユーザー ID|
-|username|object|true|none|ユーザー名|
-|fullName|string|true|none|表示名|
-|profileImg|string \| null|true|none|プロフィール画像の配信 URL（`/api/media/…`。未設定なら null）|
 
 <h2 id="tocS_Post">Post</h2>
 <!-- backwards compatibility -->
@@ -4318,6 +4726,7 @@ D1 は 1 つのクエリに渡せるパラメータが 100 個までなので、
   },
   "repostCount": 3,
   "reposted": false,
+  "mentions": [],
   "createdAt": "2024-01-01T00:00:00.000Z",
   "updatedAt": "2024-01-01T00:00:00.000Z"
 }
@@ -4336,6 +4745,7 @@ D1 は 1 つのクエリに渡せるパラメータが 100 個までなので、
 |repostCount|integer(int32)|true|none|リポスト数|
 |reposted|boolean|true|none|閲覧者がリポスト済みか|
 |repostedBy|object|false|none|このフィード項目をリポストしたユーザー（リポスト由来の項目のときだけ。元の投稿では省略）|
+|mentions|[UserSummaryList](#schemausersummarylist)|true|none|本文でメンションされたユーザー（`@ユーザー名`。投稿したときに実在したユーザーだけ）。なければ空配列。<br>画面は、本文の `@ユーザー名` のうちここにあるものだけをプロフィールへのリンクにする。|
 |createdAt|string(date-time)|true|none|作成日時（ISO 8601）|
 |updatedAt|string(date-time)|true|none|更新日時（ISO 8601）|
 
@@ -4360,6 +4770,7 @@ D1 は 1 つのクエリに渡せるパラメータが 100 個までなので、
     },
     "repostCount": 3,
     "reposted": false,
+    "mentions": [],
     "createdAt": "2024-01-01T00:00:00.000Z",
     "updatedAt": "2024-01-01T00:00:00.000Z"
   }
@@ -4403,6 +4814,7 @@ D1 は 1 つのクエリに渡せるパラメータが 100 個までなので、
 ```
 
 投稿の本文（1〜280 文字）。前後の空白は除く。本文なしで画像だけを投稿するときは、項目ごと省略する。
+メンション（`@ユーザー名`）は 10 人まで。
 
 <h2 id="tocS_ForbiddenProblem">ForbiddenProblem</h2>
 <!-- backwards compatibility -->
@@ -4467,6 +4879,29 @@ D1 は 1 つのクエリに渡せるパラメータが 100 個までなので、
 
 通知の種類。schema.prisma の enum NotificationType と同じ値にそろえる。
 
+<h2 id="tocS_NotificationPost">NotificationPost</h2>
+<!-- backwards compatibility -->
+<a id="schemanotificationpost"></a>
+<a id="schema_NotificationPost"></a>
+<a id="tocSnotificationpost"></a>
+<a id="tocsnotificationpost"></a>
+
+```json
+{
+  "id": "po9a2b3c4d5e6f7g8h9i0j1k",
+  "text": "@alice こんにちは！"
+}
+```
+
+通知のもとになった投稿の抜粋（メンションされた投稿）。
+
+### Properties
+
+|Name|Type|Required|Restrictions|Description|
+|---|---|---|---|---|
+|id|object|true|none|投稿 ID|
+|text|string|false|none|本文|
+
 <h2 id="tocS_Notification">Notification</h2>
 <!-- backwards compatibility -->
 <a id="schemanotification"></a>
@@ -4496,9 +4931,10 @@ D1 は 1 つのクエリに渡せるパラメータが 100 個までなので、
 |Name|Type|Required|Restrictions|Description|
 |---|---|---|---|---|
 |id|object|true|none|通知 ID|
-|type|object|true|none|種類（follow）|
+|type|object|true|none|種類（follow / mention）|
 |read|boolean|true|none|既読フラグ|
 |from|object|true|none|通知を発生させたユーザー|
+|post|object|false|none|通知のもとになった投稿（mention のときだけ。follow では省略）|
 |createdAt|string(date-time)|true|none|作成日時（ISO 8601）|
 
 <h2 id="tocS_NotificationList">NotificationList</h2>
