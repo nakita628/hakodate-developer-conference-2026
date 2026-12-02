@@ -5,5 +5,6 @@
   "exclude": ["**/*.test.*", "src/routeTree.gen.ts"],
   "out": "dist-docs",
   "plugin": ["typedoc-plugin-mermaid"],
-  "validation": { "notExported": false }
+  "validation": { "notExported": false },
+  "headings": { "readme": false }
 }

@@ -1378,6 +1378,10 @@ export function preset(options: PresetOptions = {}) {
           // NG:   const body = await c.req.json()  /  const { id } = c.req.valid('param')
           // OK:   const data = c.req.valid('param')
           'custom/handler-request-valid': 'error',
+          // 目的: 失敗の振り分けを、返すステータスコードの小さい順に並べる（main.tsp のレスポンスと同じ順）。
+          // NG:   Match.tag('DatabaseError', … 503), Match.tag('NotFoundError', … 404)
+          // OK:   Match.tag('NotFoundError', … 404), Match.tag('DatabaseError', … 503)
+          'custom/match-status-order': 'error',
         },
       },
       // 目的: backend の export 関数に TSDoc を書かせる。usecase / service は @param input.xxx と @returns、

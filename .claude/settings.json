@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Bash(pnpm deploy*)",
+      "Bash(pnpm run deploy*)",
+      "Bash(*cf deploy*)",
+      "Bash(pnpm migrate*)",
+      "Bash(pnpm run migrate*)",
+      "Bash(*drizzle-kit migrate*)",
+      "Bash(*drizzle-kit push*)",
+      "Bash(*d1 migrations apply*--remote*)",
+      "Bash(*d1 execute*--remote*)"
+    ]
+  }
+}

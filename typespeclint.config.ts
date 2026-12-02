@@ -979,6 +979,119 @@ const standardErrorResponses = defineRule()({
   },
 })
 
+/**
+ * レスポンスの 1 つ分のステータスコード。`@statusCode` がなければ HTTP ライブラリと同じく
+ * モデルは 200、`void` は 204 とみなす。`extends` した親モデルの `@statusCode` も見る。
+ */
+function responseStatusCode(type: Type): number | undefined {
+  if (type.kind === 'Intrinsic' && type.name === 'void') {
+    return 204
+  }
+  if (type.kind !== 'Model') {
+    return undefined
+  }
+  for (let model: Model | undefined = type; model !== undefined; model = model.baseModel) {
+    for (const property of model.properties.values()) {
+      if (hasDecorator(property, 'statusCode') && property.type.kind === 'Number') {
+        return property.type.value
+      }
+    }
+  }
+  return 200
+}
+
+/**
+ * op の戻り値のレスポンスは、ステータスコードの小さい順（2xx → 3xx → 4xx → 5xx）に並べる。
+ * spec を上から読むと成功から失敗の順になり、生成される routes / api.md の並びもそろう。
+ *
+ * NG:
+ * ```tsp
+ * op create(@body body: CreatePostRequest):
+ *   | Post
+ *   | TooManyRequestsProblemResponse
+ *   | ValidationProblemResponse
+ *   | InternalServerProblemResponse;
+ * ```
+ *
+ * OK:
+ * ```tsp
+ * op create(@body body: CreatePostRequest):
+ *   | Post
+ *   | ValidationProblemResponse
+ *   | TooManyRequestsProblemResponse
+ *   | InternalServerProblemResponse;
+ * ```
+ */
+const responseStatusOrder = defineRule()({
+  name: 'response-status-order',
+  description:
+    'Requires the responses of an operation to be listed in ascending status code order.',
+  category: 'responses',
+  defaults: {},
+  run({ analysis, report }) {
+    for (const operation of analysis.operations) {
+      const codes = unwrapUnion(operation.returnType).flatMap((type) => {
+        const code = responseStatusCode(type)
+        return code === undefined ? [] : [code]
+      })
+      const sorted = codes.toSorted((a, b) => a - b)
+      if (codes.some((code, index) => code !== sorted[index])) {
+        report(
+          operation,
+          `Responses of ${operation.name}() are listed as ${codes.join(', ')}. List them in ascending status code order (${sorted.join(', ')}): 2xx, then 3xx, 4xx and 5xx.`,
+        )
+      }
+    }
+  },
+})
+
+/**
+ * 共通のエラーレスポンス（`@error` を付けたモデル）は、ステータスコードの小さい順に宣言する。
+ * op のレスポンスの並び（`response-status-order`）と同じ順になり、spec の中で探しやすい。
+ * 同じコード（403 が 2 つなど）どうしの順は問わない。
+ *
+ * NG:
+ * ```tsp
+ * @error model ValidationProblemResponse { @statusCode statusCode: 422; ... }
+ * @error model BadRequestProblemResponse { @statusCode statusCode: 400; ... }
+ * ```
+ *
+ * OK:
+ * ```tsp
+ * @error model BadRequestProblemResponse { @statusCode statusCode: 400; ... }
+ * @error model ValidationProblemResponse { @statusCode statusCode: 422; ... }
+ * ```
+ */
+const errorResponseOrder = defineRule()({
+  name: 'error-response-order',
+  description: 'Requires @error response models to be declared in ascending status code order.',
+  category: 'responses',
+  defaults: {},
+  run({ program, analysis, report }) {
+    const declared = analysis.models
+      .flatMap((model) => {
+        const node = projectModelStatement(program, model)
+        const code = responseStatusCode(model)
+        return node !== undefined && hasDecorator(model, 'error') && code !== undefined
+          ? [{ model, code, position: node.pos }]
+          : []
+      })
+      .toSorted((a, b) => a.position - b.position)
+    for (const [index, current] of declared.entries()) {
+      const previous = declared[index - 1]
+      if (previous !== undefined && previous.code > current.code) {
+        report(
+          current.model,
+          `Error response "${current.model.name}" (${current.code}) is declared after "${previous.model.name}" (${previous.code}). Declare @error response models in ascending status code order: ${declared
+            .map((entry) => entry.code)
+            .toSorted((a, b) => a - b)
+            .join(', ')}.`,
+        )
+      }
+    }
+  },
+})
+
 export default defineConfig({
   extends: ['recommended'],
   // 組み込みルール（チェックリストの各区分）はすべて error。今の main.tsp は全部守っているので、
@@ -1009,6 +1122,8 @@ export default defineConfig({
     noDeepInlineModel,
     inputStringMaxLength,
     standardErrorResponses,
+    responseStatusOrder,
+    errorResponseOrder,
   ],
   rules: {
     // 公開済みの版を持たないので、baseline と比べる互換性チェックはしない。
@@ -1057,5 +1172,7 @@ export default defineConfig({
     'no-deep-inline-model': 'error',
     'input-string-max-length': 'error',
     'standard-error-responses': 'error',
+    'response-status-order': 'error',
+    'error-response-order': 'error',
   },
 })
