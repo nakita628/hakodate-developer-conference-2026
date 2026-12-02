@@ -1045,6 +1045,53 @@ const responseStatusOrder = defineRule()({
   },
 })
 
+/**
+ * 共通のエラーレスポンス（`@error` を付けたモデル）は、ステータスコードの小さい順に宣言する。
+ * op のレスポンスの並び（`response-status-order`）と同じ順になり、spec の中で探しやすい。
+ * 同じコード（403 が 2 つなど）どうしの順は問わない。
+ *
+ * NG:
+ * ```tsp
+ * @error model ValidationProblemResponse { @statusCode statusCode: 422; ... }
+ * @error model BadRequestProblemResponse { @statusCode statusCode: 400; ... }
+ * ```
+ *
+ * OK:
+ * ```tsp
+ * @error model BadRequestProblemResponse { @statusCode statusCode: 400; ... }
+ * @error model ValidationProblemResponse { @statusCode statusCode: 422; ... }
+ * ```
+ */
+const errorResponseOrder = defineRule()({
+  name: 'error-response-order',
+  description: 'Requires @error response models to be declared in ascending status code order.',
+  category: 'responses',
+  defaults: {},
+  run({ program, analysis, report }) {
+    const declared = analysis.models
+      .flatMap((model) => {
+        const node = projectModelStatement(program, model)
+        const code = responseStatusCode(model)
+        return node !== undefined && hasDecorator(model, 'error') && code !== undefined
+          ? [{ model, code, position: node.pos }]
+          : []
+      })
+      .toSorted((a, b) => a.position - b.position)
+    for (const [index, current] of declared.entries()) {
+      const previous = declared[index - 1]
+      if (previous !== undefined && previous.code > current.code) {
+        report(
+          current.model,
+          `Error response "${current.model.name}" (${current.code}) is declared after "${previous.model.name}" (${previous.code}). Declare @error response models in ascending status code order: ${declared
+            .map((entry) => entry.code)
+            .toSorted((a, b) => a - b)
+            .join(', ')}.`,
+        )
+      }
+    }
+  },
+})
+
 export default defineConfig({
   extends: ['recommended'],
   // 組み込みルール（チェックリストの各区分）はすべて error。今の main.tsp は全部守っているので、
@@ -1076,6 +1123,7 @@ export default defineConfig({
     inputStringMaxLength,
     standardErrorResponses,
     responseStatusOrder,
+    errorResponseOrder,
   ],
   rules: {
     // 公開済みの版を持たないので、baseline と比べる互換性チェックはしない。
@@ -1125,5 +1173,6 @@ export default defineConfig({
     'input-string-max-length': 'error',
     'standard-error-responses': 'error',
     'response-status-order': 'error',
+    'error-response-order': 'error',
   },
 })

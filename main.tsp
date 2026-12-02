@@ -607,65 +607,6 @@ model CreatePostRequest {
   img?: HttpPart<bytes>;
 }
 
-/** 検証に失敗した 1 項目。 */
-@example(#{
-  field: "password",
-  message: "パスワードは 8 文字以上で入力してください",
-})
-model FieldError {
-  /** エラーが起きた項目のドット区切りパス */
-  field: string;
-
-  /** エラーメッセージ */
-  message: string;
-}
-
-/**
- * 検証に失敗したリクエストの RFC 9457 Problem Details。
- * `errors` は拡張メンバー（RFC 9457 §3.2 で problem type ごとに追加できる）。
- * OpenAPIHono の defaultHook が全ルートでこの形を返し、ハンドラより前で打ち切る。
- */
-@example(#{
-  type: "/problems/validation-failed",
-  title: "Validation Failed",
-  status: 422,
-  detail: "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
-  instance: "/api/auth/signup",
-  errors: #[
-    #{
-      field: "username",
-      message: "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください",
-    }
-  ],
-})
-model ValidationProblem {
-  /** problem type の識別子（API のベース URI を基準に解決する相対 URI 参照） */
-  type: "/problems/validation-failed";
-
-  /** problem type の短い要約 */
-  title: "Validation Failed";
-
-  /** HTTP ステータスコード（RFC 9457 に従い本文にも記載） */
-  status: 422;
-
-  /** この発生に固有の説明 */
-  detail: string;
-
-  /** この発生を識別する URI 参照（リクエストパス） */
-  instance: string;
-
-  /** 拡張メンバー: 検証に失敗した項目ごとに 1 件 */
-  errors: FieldError[];
-}
-
-/** 422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す */
-@error
-model ValidationProblemResponse {
-  @statusCode statusCode: 422;
-  @header contentType: "application/problem+json";
-  @body body: ValidationProblem;
-}
-
 /** 業務ルールに反するリクエスト（本文も画像もない投稿など）の RFC 9457 Problem Details。 */
 @example(#{
   type: "/problems/bad-request",
@@ -872,6 +813,65 @@ model ConflictProblemResponse {
   @statusCode statusCode: 409;
   @header contentType: "application/problem+json";
   @body body: ConflictProblem;
+}
+
+/** 検証に失敗した 1 項目。 */
+@example(#{
+  field: "password",
+  message: "パスワードは 8 文字以上で入力してください",
+})
+model FieldError {
+  /** エラーが起きた項目のドット区切りパス */
+  field: string;
+
+  /** エラーメッセージ */
+  message: string;
+}
+
+/**
+ * 検証に失敗したリクエストの RFC 9457 Problem Details。
+ * `errors` は拡張メンバー（RFC 9457 §3.2 で problem type ごとに追加できる）。
+ * OpenAPIHono の defaultHook が全ルートでこの形を返し、ハンドラより前で打ち切る。
+ */
+@example(#{
+  type: "/problems/validation-failed",
+  title: "Validation Failed",
+  status: 422,
+  detail: "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
+  instance: "/api/auth/signup",
+  errors: #[
+    #{
+      field: "username",
+      message: "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください",
+    }
+  ],
+})
+model ValidationProblem {
+  /** problem type の識別子（API のベース URI を基準に解決する相対 URI 参照） */
+  type: "/problems/validation-failed";
+
+  /** problem type の短い要約 */
+  title: "Validation Failed";
+
+  /** HTTP ステータスコード（RFC 9457 に従い本文にも記載） */
+  status: 422;
+
+  /** この発生に固有の説明 */
+  detail: string;
+
+  /** この発生を識別する URI 参照（リクエストパス） */
+  instance: string;
+
+  /** 拡張メンバー: 検証に失敗した項目ごとに 1 件 */
+  errors: FieldError[];
+}
+
+/** 422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す */
+@error
+model ValidationProblemResponse {
+  @statusCode statusCode: 422;
+  @header contentType: "application/problem+json";
+  @body body: ValidationProblem;
 }
 
 /** 短い時間に同じ操作を繰り返しすぎたときの RFC 9457 Problem Details（ログインの総当たり・リンクプレビューの連打）。 */
