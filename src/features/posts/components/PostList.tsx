@@ -82,7 +82,7 @@ export const postsPagination = {
  * 末尾に置いた番兵要素を `IntersectionObserver` で監視し、画面に入ったら `fetchNextPage()` を呼ぶ。
  * 次のページがない（`nextCursor` が null）ときは番兵を置かない。
  *
- * **新しいポストの自動反映**: 5 秒ごとに先頭の 1 件だけ（`rows: 1`）を取り、一覧の先頭と違えば一覧を
+ * **新しいポストの自動反映**: 2 秒ごとに先頭の 1 件だけ（`rows: 1`）を取り、一覧の先頭と違えば一覧を
  * 取り直す（無効化する）。毎回すべてのページを取り直すより軽く、新しいポストは数秒で先頭に入る。
  * タブが裏にあるあいだは確かめない（`refetchIntervalInBackground` の既定が false）。
  * 取り直しの間もキャッシュのデータを表示し続けるので、スケルトンにはならない。
@@ -125,7 +125,7 @@ export function PostList({ query }: Parameters<typeof useSuspenseInfinitePosts>[
       }
       return head
     },
-    refetchInterval: 5000,
+    refetchInterval: 2000,
   })
   const seenIds = new Set<string>()
   const posts = data.pages
