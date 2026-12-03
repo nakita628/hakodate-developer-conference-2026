@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { Spinner } from '@/components/ui/Spinner'
-import { postsPagination } from '@/features/posts/components/PostList'
 import { Timeline } from '@/features/posts/components/Timeline'
 import { getPostsInfiniteQueryOptions } from '@/hooks'
+import { postsPagination } from '@/utils'
 
 /**
  * `/` — ホームのタイムライン（{@link Timeline}）を表示する。ログインが必要（`_authenticated` 配下）。

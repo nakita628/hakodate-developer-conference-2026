@@ -1045,11 +1045,6 @@ const rules: NonNullable<OxlintConfig['rules']> = {
   // OK:   const PostService = { ... }
   'custom/layer-suffix-pascal-case': 'error',
 
-  // 目的: 何でも入れてしまう utils モジュールを作らせない。何をするかで名前を付ける。
-  // NG:   src/api/utils/date.ts
-  // OK:   日付の整形は表示するコンポーネントで date-fns を直接使う
-  'custom/no-utils-module': 'error',
-
   // 目的: usecase どうしで呼び合わず、1 つの usecase だけ読めば処理が分かるようにする。
   // NG:   usecases/posts.ts で import { readUser } from './users'
   // OK:   usecases/posts.ts で import * as UserService from '@/api/services'

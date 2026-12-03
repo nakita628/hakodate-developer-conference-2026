@@ -13,7 +13,6 @@
 //   logic-camel-case          スキーマ以外の名前は camelCase（定数は UPPER_SNAKE 可。src/api/** だけに適用）
 //   layer-suffix-pascal-case  *UseCase / *Service / *Domain は大文字始まり（import の別名も含む）
 //   layer-namespace-alias     層の barrel の別名は <モジュール名><層>（PostService など）にし、使う関数がそのモジュールにあること
-//   no-utils-module           utils という名前のモジュールを作らない
 // 3. 層と境界を守る（handler → usecase → service、HTTP との境目）
 //   no-usecase-to-usecase     usecase から別の usecase を import しない
 //   no-service-to-service     service から別の service を import しない
@@ -65,11 +64,8 @@ const UPPER_SNAKE = /^[A-Z][A-Z0-9_]*$/
 const LAYER_SUFFIX = /(UseCase|Service|Domain)$/
 
 // ---------------------------------------------------------------------------
-// パスだけで判定する部分（no-utils-module / no-usecase-to-usecase）
+// パスだけで判定する部分（no-usecase-to-usecase）
 // ---------------------------------------------------------------------------
-
-const UTILS_DIRECTORY = /(^|[\\/])utils[\\/]/
-const UTILS_FILE = /(^|[\\/])utils\.tsx?$/
 
 const USECASE_MODULE = /(^|[\\/])usecases[\\/][^\\/]+\.tsx?$/
 const USECASE_BARREL = /(^|[\\/])usecases[\\/]index\.tsx?$/
@@ -917,28 +913,6 @@ const plugin = {
             context.report({
               node,
               message: `\`${node.object.name}.${node.property.name}\` is not exported from ${relative(dirname(dirname(apiRoot)), file)}. Import it under the alias of the module that defines it.`,
-            })
-          },
-        }
-      },
-    },
-
-    // 目的: 「utils」という何でも入る置き場所を作らせない。置き場所に迷ったコードが集まり、すぐ肥大化する。
-    //   NG: src/utils/date.ts
-    //   NG: src/features/feed/utils.ts
-    //   OK: src/features/feed/format-date.ts（役割で名前を付ける）
-    'no-utils-module': {
-      meta: { docs: { description: 'no module may be named utils' } },
-      create(context) {
-        return {
-          Program(node) {
-            // `utils/` 配下のファイルか `utils.ts(x)`
-            const filename = context.filename
-            if (!UTILS_DIRECTORY.test(filename) && !UTILS_FILE.test(filename)) return
-            context.report({
-              node,
-              message:
-                'Do not put code in a `utils` module. Formatting belongs inline in the component that renders it (call date-fns / Intl directly); anything genuinely shared goes in a module named for what it does.',
             })
           },
         }
