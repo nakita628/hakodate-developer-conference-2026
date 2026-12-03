@@ -251,7 +251,7 @@ export function Post({
   return (
     <article
       aria-labelledby={authorNameId}
-      className="flex items-start gap-2 border-b border-gray-700 p-4"
+      className="flex items-start gap-2 border-b border-gray-700 p-4 motion-safe:animate-fade-in"
     >
       <Link to="/profile/$username" params={{ username: owner.username }} className="shrink-0">
         <Avatar src={owner.profileImg} alt={`${owner.fullName}のアイコン`} className="h-10 w-10" />
@@ -328,17 +328,12 @@ export function Post({
                     size="sm"
                     onClick={() => {
                       setConfirmOpen(false)
-                      deletePost.mutate(
-                        { param: { postId: post.id } },
-                        {
-                          onSuccess: () => {
-                            toast.success('ポストを削除しました')
-                          },
-                          onError: () => {
-                            toast.error('削除できませんでした')
-                          },
-                        },
-                      )
+                      // mutate の onSuccess はアンマウントされると呼ばれない。一覧の自動の取り直しで
+                      // 削除の完了より先にこのポストが消えることがあるので、mutateAsync の結果でトーストを出す
+                      void deletePost
+                        .mutateAsync({ param: { postId: post.id } })
+                        .then(() => toast.success('ポストを削除しました'))
+                        .catch(() => toast.error('削除できませんでした'))
                     }}
                   >
                     削除

@@ -1,4 +1,4 @@
-import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
+import { type InfiniteData, keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import type { EmojiClickData } from 'emoji-picker-react'
 import { lazy, Suspense, useDeferredValue, useId, useRef, useState } from 'react'
@@ -10,7 +10,13 @@ import { IoCloseSharp } from 'react-icons/io5'
 
 import { Avatar } from '@/components/ui/Avatar'
 import { SubmitButton } from '@/components/ui/SubmitButton'
-import { getPostsKey, usePostPosts, useSuspenseAuthMe, useUsers } from '@/hooks'
+import {
+  getPostsInfiniteQueryKey,
+  getPostsKey,
+  usePostPosts,
+  useSuspenseAuthMe,
+  useUsers,
+} from '@/hooks'
 
 import { MENTION_RE, MentionSuggestions } from './MentionSuggestions'
 
@@ -72,7 +78,8 @@ const EmojiPicker = lazy(async () => {
  *
  * - データ: `useSuspenseAuthMe()`（`['auth', '/auth/me']`。先読み済み）で自分のアイコンを、`usePostPosts()` で
  *   ポストを作成する
- * - 成功時: 入力欄と画像をクリアして「ポストしました」をトースト表示し、`getPostsKey()`（`['posts']`）を
+ * - 成功時: 返ってきたポストを「おすすめ」と自分のプロフィールの一覧の先頭にすぐ入れる（`setQueryData`）。
+ *   入力欄と画像をクリアして「ポストしました」をトースト表示し、`getPostsKey()`（`['posts']`）を
  *   無効化する。`['posts']` で始まるキー（`{ feed: 'all' }`・`{ feed: 'following' }`・`{ author }` の
  *   各一覧）がすべて古い扱いになり、画面に出ているものはすぐ取り直される
  * - 失敗時: 入力はそのまま残し、「ポストできませんでした」をトースト表示する
@@ -109,7 +116,26 @@ export function CreatePost() {
   const queryClient = useQueryClient()
   const { data: authUser } = useSuspenseAuthMe()
   const createPost = usePostPosts({
-    mutation: { onSuccess: () => queryClient.invalidateQueries({ queryKey: getPostsKey() }) },
+    mutation: {
+      onSuccess: (post) => {
+        // 取り直しを待たずに、返ってきたポストを「おすすめ」と自分のプロフィールの一覧の先頭に入れる
+        for (const query of [{ feed: 'all' }, { author: authUser.username }] as const) {
+          queryClient.setQueryData<
+            InfiniteData<{ items: (typeof post)[]; nextCursor: string | null }>
+          >(getPostsInfiniteQueryKey({ query }), (old) =>
+            old === undefined
+              ? undefined
+              : {
+                  ...old,
+                  pages: old.pages.map((page, index) =>
+                    index === 0 ? { ...page, items: [post, ...page.items] } : page,
+                  ),
+                },
+          )
+        }
+        return queryClient.invalidateQueries({ queryKey: getPostsKey() })
+      },
+    },
   })
   const [text, setText] = useState('')
   const [img, setImg] = useState<{ readonly file: File; readonly preview: string } | null>(null)

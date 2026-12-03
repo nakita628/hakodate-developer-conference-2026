@@ -1,6 +1,10 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { parseResponse } from 'hono/client'
+
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
-import { useSuspenseInfinitePosts } from '@/hooks'
+import { getPostsInfiniteQueryKey, getPostsQueryKey, useSuspenseInfinitePosts } from '@/hooks'
+import { client } from '@/lib'
 
 import { Post } from './Post'
 
@@ -78,6 +82,11 @@ export const postsPagination = {
  * 末尾に置いた番兵要素を `IntersectionObserver` で監視し、画面に入ったら `fetchNextPage()` を呼ぶ。
  * 次のページがない（`nextCursor` が null）ときは番兵を置かない。
  *
+ * **新しいポストの自動反映**: 5 秒ごとに先頭の 1 件だけ（`rows: 1`）を取り、一覧の先頭と違えば一覧を
+ * 取り直す（無効化する）。毎回すべてのページを取り直すより軽く、新しいポストは数秒で先頭に入る。
+ * タブが裏にあるあいだは確かめない（`refetchIntervalInBackground` の既定が false）。
+ * 取り直しの間もキャッシュのデータを表示し続けるので、スケルトンにはならない。
+ *
  * ```mermaid
  * sequenceDiagram
  *   actor User as ユーザー
@@ -101,8 +110,22 @@ export function PostList({ query }: Parameters<typeof useSuspenseInfinitePosts>[
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
-  } = useSuspenseInfinitePosts({ query }, postsPagination, {
-    query: { refetchInterval: 15_000 },
+  } = useSuspenseInfinitePosts({ query }, postsPagination)
+  const queryClient = useQueryClient()
+  const headArgs = { query: { ...query, rows: '1' } }
+  useQuery({
+    queryKey: getPostsQueryKey(headArgs),
+    // 先頭の 1 件を取り、一覧の先頭と違えば新しいポストがあるので、一覧を取り直す
+    async queryFn({ signal }) {
+      const head = await parseResponse(client.posts.$get(headArgs, { init: { signal } }))
+      const listKey = getPostsInfiniteQueryKey({ query })
+      const list = queryClient.getQueryData<typeof data>(listKey)
+      if (list !== undefined && head.items[0]?.id !== list.pages[0]?.items[0]?.id) {
+        void queryClient.invalidateQueries({ queryKey: listKey, exact: true })
+      }
+      return head
+    },
+    refetchInterval: 5000,
   })
   const seenIds = new Set<string>()
   const posts = data.pages
