@@ -101,7 +101,9 @@ export function PostList({ query }: Parameters<typeof useSuspenseInfinitePosts>[
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
-  } = useSuspenseInfinitePosts({ query }, postsPagination)
+  } = useSuspenseInfinitePosts({ query }, postsPagination, {
+    query: { refetchInterval: 15_000 },
+  })
   const seenIds = new Set<string>()
   const posts = data.pages
     .flatMap((page) => page.items)
