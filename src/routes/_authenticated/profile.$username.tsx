@@ -3,10 +3,10 @@ import { DetailedError } from 'hono/client'
 
 import { ProfileHeaderSkeleton } from '@/components/ui/ProfileHeaderSkeleton'
 import { PostFeed } from '@/features/posts/components/PostFeed'
-import { postsPagination } from '@/features/posts/components/PostList'
 import { ProfileView } from '@/features/profile/components/ProfileView'
 import { FollowButton } from '@/features/users/components/FollowButton'
 import { getPostsInfiniteQueryOptions, getUsersUsernameQueryOptions } from '@/hooks'
+import { postsPagination } from '@/utils'
 
 /**
  * `/profile/$username` — ユーザーのプロフィール（{@link ProfileView}）と、そのユーザーのポスト一覧
