@@ -1,5 +1,5 @@
 import { revalidateLogic, useForm } from '@tanstack/react-form'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { DetailedError } from 'hono/client'
 import { useId } from 'react'
 import toast from 'react-hot-toast'
@@ -70,6 +70,8 @@ const SignupFieldsSchema = z
  */
 export function SignupForm() {
   const navigate = useNavigate()
+  // ログイン画面から来たときの戻り先。2 段階認証の設定画面へ引き継ぐ
+  const search = useSearch({ from: '/signup' })
   const signup = usePostAuthSignup()
   const formId = useId()
   const form = useForm({
@@ -82,7 +84,7 @@ export function SignupForm() {
         {
           onSuccess: () => {
             toast.success('アカウントを作成しました。続けて 2 段階認証を設定してください')
-            void navigate({ to: '/two-factor/setup' })
+            void navigate({ to: '/two-factor/setup', search })
           },
         },
       )
@@ -261,6 +263,7 @@ export function SignupForm() {
           <p className="text-lg">すでにアカウントをお持ちの場合</p>
           <Link
             to="/login"
+            search={search}
             className="inline-flex w-full items-center justify-center rounded-full border border-gray-600 px-5 py-2 font-bold text-white transition-colors hover:bg-white/10"
           >
             ログイン

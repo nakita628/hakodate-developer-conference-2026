@@ -26,7 +26,7 @@ import { postsPagination } from '@/utils'
  * 一度開いたユーザーはキャッシュから表示し、フォロー・プロフィール更新・投稿のあとは `['users']` /
  * `['posts']` の無効化で取り直す。
  */
-export const Route = createFileRoute('/_authenticated/profile/$username')({
+export const Route = createFileRoute('/_authenticated/profile/$username/')({
   loader: ({ context, params }) =>
     Promise.all([
       context.queryClient.query({
@@ -77,7 +77,6 @@ function ProfileError({ error }: ErrorComponentProps) {
   )
 }
 
-/** URL の `$username` で、プロフィールのヘッダーとポスト一覧を並べる。 */
 function RouteComponent() {
   const { username } = Route.useParams()
   return (

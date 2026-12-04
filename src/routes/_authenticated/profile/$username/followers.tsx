@@ -1,18 +1,19 @@
 import { createFileRoute, type ErrorComponentProps } from '@tanstack/react-router'
 import { DetailedError } from 'hono/client'
 
-import { Spinner } from '@/components/ui/Spinner'
-import { FollowList, followsPagination } from '@/features/users/components/FollowList'
+import { PageSpinner } from '@/components/PageSpinner'
+import { FollowList } from '@/features/users/components/FollowList'
 import { getUsersUsernameFollowersInfiniteQueryOptions } from '@/hooks'
+import { followsPagination } from '@/utils'
 
 /**
- * `/profile/{username}/followers`（フォロワーの一覧）。ファイル名の `$username_` の `_` は、プロフィールのルート
- * （`profile.$username.tsx`）の子にしない、という意味（プロフィールの画面の中ではなく、別の画面として出す）。
+ * `/profile/{username}/followers`（フォロワーの一覧）。同じディレクトリの `index.tsx`（プロフィール）とは親子ではなく兄弟の
+ * ルートなので、プロフィールの画面の中ではなく、別の画面として出す。
  *
  * loader で 1 ページ目を先読みする。FollowList と同じキー・同じページ設定（followsPagination）なので、
  * 描画はキャッシュヒットになる。
  */
-export const Route = createFileRoute('/_authenticated/profile/$username_/followers')({
+export const Route = createFileRoute('/_authenticated/profile/$username/followers')({
   loader: ({ context, params }) =>
     context.queryClient.infiniteQuery({
       ...getUsersUsernameFollowersInfiniteQueryOptions(
@@ -24,11 +25,7 @@ export const Route = createFileRoute('/_authenticated/profile/$username_/followe
   head: ({ params }) => ({
     meta: [{ title: `@${params.username} のフォロワー / X クローン` }],
   }),
-  pendingComponent: () => (
-    <div className="flex min-h-screen min-w-0 flex-[4_4_0] items-center justify-center border-r border-gray-700">
-      <Spinner size="lg" />
-    </div>
-  ),
+  pendingComponent: PageSpinner,
   errorComponent: FollowListError,
   component: RouteComponent,
 })

@@ -23,7 +23,7 @@ import { getAuthMeQueryOptions } from '@/hooks'
  * ```
  *
  * 設計上のポイントは 3 つ:
- * - **`staleTime: 0` の `queryClient.query`** を使い、`staleTime: 'static'` でキャッシュを返すだけの呼び方はしない。キャッシュ済みの
+ * - **`staleTime: 0` の `queryClient.query`** を使い（プリロードを除く。下を参照）、`staleTime: 'static'` でキャッシュを返すだけの呼び方はしない。キャッシュ済みの
  *   ユーザーをサーバーに確認せず返してしまうと、期限切れ・別タブでのログアウト・サーバー側での失効が
  *   あっても保護された画面が一度開いてしまう。描画を止めるゲートは最新の答えを待ってこそ意味がある。
  * - **`retry: false`** — 401（未ログイン）は想定内の応答であり、一時的な失敗ではない。
@@ -37,23 +37,27 @@ import { getAuthMeQueryOptions } from '@/hooks'
  * `useSuspenseAuthMe()`（Sidebar や Post など。同じキーを読む）は待たずに使い回せる。つまりこのゲートは認証チェックと
  * `me` の先読みを兼ねている。
  *
+ * プリロード（リンクにホバーしたとき）だけは例外で、キャッシュに `me` があればそれを使う。ホバーのたびに
+ * `GET /api/auth/me` を送らないためで、実際に画面を移るときの `beforeLoad` は改めてサーバーに確認する。
+ *
  * @param queryClient - ルーター context の `queryClient`（アプリ全体で共有しているもの）
+ * @param options.preload - `beforeLoad` の `preload`。true ならキャッシュがあればそれを返す
  * @returns ログイン中のユーザー（`GET /api/auth/me` の応答）。未ログインなら `null`
  * @throws 5xx・通信の失敗のとき（`hono/client` の `DetailedError` か `TypeError`）
  *
  * @example
  * ```ts
  * beforeLoad: async ({ context }) => {
- *   if (!(await fetchAuthUser(context.queryClient))) throw redirect({ to: '/login' })
+ *   if ((await fetchAuthUser(context.queryClient)) === null) throw redirect({ to: '/login' })
  * }
  * ```
  */
-export async function fetchAuthUser(queryClient: QueryClient) {
+export async function fetchAuthUser(queryClient: QueryClient, options?: { preload?: boolean }) {
   try {
     return await queryClient.query({
       ...getAuthMeQueryOptions(),
       retry: false,
-      staleTime: 0,
+      staleTime: options?.preload === true ? 'static' : 0,
     })
   } catch (error) {
     if (

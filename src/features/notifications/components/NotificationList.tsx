@@ -12,37 +12,7 @@ import {
   useDeleteNotifications,
   useSuspenseInfiniteNotifications,
 } from '@/hooks'
-
-/** `GET /api/notifications` に渡す引数（`{ query: { cursor, rows } }`）の型 */
-type NotificationsRequestArgs = Parameters<typeof useSuspenseInfiniteNotifications>[0]
-
-/**
- * 通知一覧のページ送り設定（カーソル方式）。ルートの loader（先読み）とコンポーネント（描画）で
- * 同じ設定を使い、同じクエリキー（`['notifications', '/notifications', 'infinite', { query: {} }]`）を
- * 共有する。ここで足す `cursor` はキーに入らない（ページは 1 つのキャッシュの `pages` に積まれる）。
- *
- * 次のページは、前のレスポンスの `nextCursor`（そのページの最後の通知の位置）から取る。
- * `nextCursor` が null なら最終ページ。
- *
- * @example
- * ```ts
- * useSuspenseInfiniteNotifications({ query: {} }, notificationsPagination)
- * ```
- */
-export const notificationsPagination = {
-  /** 最初のページはカーソルなし（先頭から） */
-  initialPageParam: null,
-  /** 次のページのカーソルを返す。null ならもう次はない */
-  getNextPageParam(lastPage: { nextCursor: string | null }) {
-    return lastPage.nextCursor
-  },
-  /** 元のリクエスト引数の `query` にカーソルを足して、そのページを取るための引数にする */
-  getRequestArgs(args: NotificationsRequestArgs, pageParam: unknown) {
-    return typeof pageParam === 'string'
-      ? { ...args, query: { ...args.query, cursor: pageParam } }
-      : args
-  },
-} as const
+import { notificationsPagination } from '@/utils'
 
 /**
  * `/notifications` の通知一覧。「〜さんにフォローされました」と「〜さんにメンションされました」

@@ -12,6 +12,8 @@ import { ErrorBoundary } from '@/lib/ErrorBoundary'
  * `/`・`/notifications`・`/profile/$username` はこの下にある。
  *
  * `beforeLoad` で {@link fetchAuthUser} を呼び、未ログインなら描画前に `/login` へリダイレクトする。
+ * 開こうとしていた URL を `redirect` に入れるので、ログインが終わるとその画面に戻る。ホーム（`/`）は
+ * 戻り先がないときの行き先と同じなので付けない。
  * ログイン済みなら `me` がキャッシュ（キー `['auth', '/auth/me']`）に入るので、子の `useSuspenseAuthMe()`
  * （同じキーを読む）は待たずに使える。
  *
@@ -24,8 +26,13 @@ import { ErrorBoundary } from '@/lib/ErrorBoundary'
  * ```
  */
 export const Route = createFileRoute('/_authenticated')({
-  beforeLoad: async ({ context }) => {
-    if (!((await fetchAuthUser(context.queryClient)) !== null)) throw redirect({ to: '/login' })
+  beforeLoad: async ({ context, location, preload }) => {
+    if ((await fetchAuthUser(context.queryClient, { preload })) === null) {
+      throw redirect({
+        to: '/login',
+        search: location.href === '/' ? {} : { redirect: location.href },
+      })
+    }
   },
   component: AppLayout,
   errorComponent: AuthenticatedError,

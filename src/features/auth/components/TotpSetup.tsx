@@ -1,6 +1,6 @@
 import { revalidateLogic, useForm } from '@tanstack/react-form'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { DetailedError } from 'hono/client'
 import { useId, useState } from 'react'
 import { renderSVG } from 'uqr'
@@ -21,13 +21,15 @@ const ConfirmFieldsSchema = z
  *
  * 1. QR コード（読み取れないときはコピーしたセットアップキー）を認証アプリに登録してもらう
  * 2. 認証アプリに表示された 6 桁のコードを入れてもらう（`usePostAuthTotpConfirm()`、`POST /api/auth/totp/confirm`）
- * 3. 合っていれば、この時点でログイン済みになる。リカバリーコードを 1 回だけ見せ（テキストファイルでダウンロードできる）、「続ける」でホームへ移る
+ * 3. 合っていれば、この時点でログイン済みになる。リカバリーコードを 1 回だけ見せ（テキストファイルでダウンロードできる）、「続ける」で戻り先
+ *    （search の `redirect`。なければホーム）へ移る
  *
  * @param props.secret - 秘密の値（base32）
  * @param props.uri - 認証アプリに読み取らせる URI（otpauth://）
  */
 export function TotpSetup({ secret, uri }: { secret: string; uri: string }) {
   const navigate = useNavigate()
+  const search = useSearch({ from: '/two-factor/setup' })
   const queryClient = useQueryClient()
   const confirm = usePostAuthTotpConfirm()
   const [recoveryCodes, setRecoveryCodes] = useState<readonly string[] | null>(null)
@@ -76,7 +78,7 @@ export function TotpSetup({ secret, uri }: { secret: string; uri: string }) {
         <Button
           variant="outline"
           onClick={() => {
-            void navigate({ to: '/' })
+            void navigate({ href: search.redirect ?? '/' })
           }}
         >
           続ける

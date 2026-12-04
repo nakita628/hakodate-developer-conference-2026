@@ -59,7 +59,16 @@ export const queryClient = new QueryClient({
   },
 })
 
-const router = createRouter({ routeTree, context: { queryClient } })
+/**
+ * リンクにホバー・フォーカスした時点で移り先を先読みする（`defaultPreload: 'intent'`）。データは TanStack Query の
+ * キャッシュに置き、取り直すかどうかは Query 側に任せるので、ルーター側では取っておかない（`defaultPreloadStaleTime: 0`）。
+ */
+const router = createRouter({
+  routeTree,
+  context: { queryClient },
+  defaultPreload: 'intent',
+  defaultPreloadStaleTime: 0,
+})
 
 /**
  * ルーターの型を TanStack Router に登録する。これで `<Link to>` / `navigate({ to })` / `params` が

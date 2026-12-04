@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-import { Spinner } from '@/components/ui/Spinner'
+import { PageSpinner } from '@/components/PageSpinner'
 import { Timeline } from '@/features/posts/components/Timeline'
 import { getPostsInfiniteQueryOptions } from '@/hooks'
 import { postsPagination } from '@/utils'
@@ -10,7 +10,7 @@ import { postsPagination } from '@/utils'
  *
  * `loader` で「おすすめ」フィードの 1 ページ目を先読みする。`Timeline` → `PostList` と同じ
  * クエリキー・同じ {@link postsPagination} を使うので、初回描画はキャッシュヒットになる。
- * 先読み中は `pendingComponent` のスピナーを表示する。
+ * 先読みが長引くと `pendingComponent` のスピナー（`PageSpinner`）を表示する。
  *
  * - 使うキー: `['posts', '/posts', 'infinite', { query: { feed: 'all' } }]`
  *   （`PostList` の `useSuspenseInfinitePosts({ query: { feed: 'all' } }, postsPagination)` と同じ）
@@ -26,10 +26,6 @@ export const Route = createFileRoute('/_authenticated/')({
       ...getPostsInfiniteQueryOptions({ query: { feed: 'all' } }, postsPagination),
       staleTime: 'static',
     }),
-  pendingComponent: () => (
-    <div className="flex min-h-screen min-w-0 flex-[4_4_0] items-center justify-center border-r border-gray-700">
-      <Spinner size="lg" />
-    </div>
-  ),
+  pendingComponent: PageSpinner,
   component: Timeline,
 })

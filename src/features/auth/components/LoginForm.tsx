@@ -1,5 +1,5 @@
 import { revalidateLogic, useForm } from '@tanstack/react-form'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { DetailedError } from 'hono/client'
 import { useId } from 'react'
 import { FaUser } from 'react-icons/fa'
@@ -56,6 +56,8 @@ const LoginFieldsSchema = z
  */
 export function LoginForm() {
   const navigate = useNavigate()
+  // ログインが終わったあとの戻り先。2 段階目の画面へ引き継ぐ
+  const search = useSearch({ from: '/login' })
   const login = usePostAuthLogin()
   const formId = useId()
   const form = useForm({
@@ -67,7 +69,10 @@ export function LoginForm() {
         { json: value },
         {
           onSuccess: ({ step }) => {
-            void navigate({ to: step === 'setup' ? '/two-factor/setup' : '/two-factor/verify' })
+            void navigate({
+              to: step === 'setup' ? '/two-factor/setup' : '/two-factor/verify',
+              search,
+            })
           },
         },
       )
@@ -180,6 +185,7 @@ export function LoginForm() {
           <p className="text-lg">アカウントをお持ちでない場合</p>
           <Link
             to="/signup"
+            search={search}
             className="inline-flex w-full items-center justify-center rounded-full border border-gray-600 px-5 py-2 font-bold text-white transition-colors hover:bg-white/10"
           >
             アカウントを作成

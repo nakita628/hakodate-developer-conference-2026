@@ -6,6 +6,7 @@ import {
   makeTestIp,
   makeTestUser,
   makeTotpCode,
+  nextRecoveryCode,
   signUp,
   submitLoginForm,
 } from './helpers'
@@ -26,6 +27,41 @@ test.describe('認証（サインアップ / ログイン / ログアウト）',
     await page.goto('/')
     await expect(page).toHaveURL(/\/login$/u)
     await expect(page.getByLabel('ユーザー名', { exact: true })).toBeVisible()
+  })
+
+  // 守るもの: 開こうとしていた画面を覚えておき、ログイン（2 段階目まで）が終わったらそこに戻す。
+  test('未ログインで開いた画面に、ログインが終わると戻る', async ({ page, request }) => {
+    const user = await signUp(request)
+    await page.goto('/notifications')
+    await expect(page).toHaveURL(/\/login\?redirect=%2Fnotifications$/u)
+    await page.getByLabel('ユーザー名', { exact: true }).fill(user.username)
+    await page.getByLabel('パスワード', { exact: true }).fill(user.password)
+    await page.getByRole('button', { name: 'ログイン', exact: true }).click()
+    await expect(page).toHaveURL(/\/two-factor\/verify\?redirect=%2Fnotifications$/u)
+    await page.getByLabel('コード', { exact: true }).fill(nextRecoveryCode(user))
+    await page.getByRole('button', { name: 'ログイン', exact: true }).click()
+    await expect(page).toHaveURL(/\/notifications$/u)
+  })
+
+  // 守るもの: 戻り先に外部サイトを入れられないこと（オープンリダイレクト）。自サイト内のパスでなければホームに戻す。
+  test('戻り先が外部サイトなら、ログイン後はホームに移る', async ({ page, request }) => {
+    const user = await signUp(request)
+    await page.goto('/login?redirect=//example.com')
+    await page.getByLabel('ユーザー名', { exact: true }).fill(user.username)
+    await page.getByLabel('パスワード', { exact: true }).fill(user.password)
+    await page.getByRole('button', { name: 'ログイン', exact: true }).click()
+    await expect(page).toHaveURL(/\/two-factor\/verify$/u)
+    await page.getByLabel('コード', { exact: true }).fill(nextRecoveryCode(user))
+    await page.getByRole('button', { name: 'ログイン', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'ログアウト' })).toBeVisible()
+    expect(new URL(page.url()).pathname).toBe('/')
+  })
+
+  // 守るもの: どのルートにも当たらない URL では、専用の表示とホームへのリンクを出す。
+  test('存在しない URL を開くと「ページが見つかりません」を表示する', async ({ page }) => {
+    await page.goto('/no/such/page')
+    await expect(page.getByRole('heading', { name: 'ページが見つかりません' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'ホームへ' })).toBeVisible()
   })
 
   // 守るもの: 2 段階認証は必須。アカウントを作ったら設定の画面に移り、認証アプリのコードを確かめて

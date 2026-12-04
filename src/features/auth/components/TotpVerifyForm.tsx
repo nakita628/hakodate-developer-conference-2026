@@ -1,6 +1,6 @@
 import { revalidateLogic, useForm } from '@tanstack/react-form'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { DetailedError } from 'hono/client'
 import { useId } from 'react'
 import * as z from 'zod'
@@ -18,10 +18,12 @@ const VerifyFieldsSchema = z
 
 /**
  * ログインの 2 段階目（`/two-factor/verify`）。認証アプリの 6 桁のコードか、リカバリーコードを入れてもらう
- * （`usePostAuthTotpVerify()`、`POST /api/auth/totp/verify`）。合っていればログイン済みになり、ホームへ移る。
+ * （`usePostAuthTotpVerify()`、`POST /api/auth/totp/verify`）。合っていればログイン済みになり、戻り先
+ * （search の `redirect`。なければホーム）へ移る。
  */
 export function TotpVerifyForm() {
   const navigate = useNavigate()
+  const search = useSearch({ from: '/two-factor/verify' })
   const queryClient = useQueryClient()
   const verify = usePostAuthTotpVerify()
   const formId = useId()
@@ -35,7 +37,7 @@ export function TotpVerifyForm() {
         {
           onSuccess: (user) => {
             queryClient.setQueryData(getAuthMeQueryKey(), user)
-            void navigate({ to: '/' })
+            void navigate({ href: search.redirect ?? '/' })
           },
         },
       )
@@ -105,7 +107,7 @@ export function TotpVerifyForm() {
           </p>
         )}
       </form>
-      <Link to="/login" className="text-sm text-sky-500 hover:underline">
+      <Link to="/login" search={search} className="text-sm text-sky-500 hover:underline">
         ログインからやり直す
       </Link>
     </div>
