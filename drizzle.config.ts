@@ -2,13 +2,10 @@ import 'dotenv/config'
 import { defineConfig } from 'drizzle-kit'
 import * as z from 'zod'
 
-const Credential = z
-  .string()
-  .min(1)
-  .meta({
-    description: 'リモート D1 へ接続するための認証情報。',
-    example: '0123456789abcdef0123456789abcdef',
-  })
+const Credential = z.string().min(1).meta({
+  description: 'リモート D1 へ接続するための認証情報。',
+  example: '0123456789abcdef0123456789abcdef',
+})
 
 const CloudflareEnv = z
   .object({
