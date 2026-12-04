@@ -5,9 +5,8 @@ import * as z from 'zod'
 const Credential = z
   .string()
   .min(1)
-  .refine((value) => value !== '***', '`.env.example` の `***` のままです')
   .meta({
-    description: 'リモート D1 へ接続するための認証情報。`***` のような未設定値は受け付けない。',
+    description: 'リモート D1 へ接続するための認証情報。',
     example: '0123456789abcdef0123456789abcdef',
   })
 
