@@ -5,17 +5,14 @@ import { DetailedError } from 'hono/client'
 import { useId } from 'react'
 import * as z from 'zod'
 
-import { SubmitButton } from '@/components/ui/SubmitButton'
+import { SubmitButton } from '@/components/SubmitButton'
 import { getAuthMeQueryKey, usePostAuthTotpVerify } from '@/hooks'
 
 const VerifyFieldsSchema = z
   .object({
-    code: z
-      .string()
-      .trim()
-      .regex(/^(\d{6}|[A-Za-z2-7]{4}(-?[A-Za-z2-7]{4}){3})$/u, {
-        error: '6 桁のコードか、リカバリーコードを入力してください',
-      }),
+    code: z.string().regex(/^(\d{6}|[A-Za-z2-7]{4}(-?[A-Za-z2-7]{4}){3})$/u, {
+      error: '6 桁のコードか、リカバリーコードを入力してください',
+    }),
   })
   .readonly()
 
@@ -31,26 +28,21 @@ export function TotpVerifyForm() {
   const form = useForm({
     defaultValues: { code: '' },
     validationLogic: revalidateLogic(),
-    validators: {
-      onDynamic: VerifyFieldsSchema,
-      onSubmitAsync: async ({ value }) => {
-        try {
-          const user = await verify.mutateAsync({ json: VerifyFieldsSchema.parse(value) })
-          queryClient.setQueryData(getAuthMeQueryKey(), user)
-          await navigate({ to: '/' })
-        } catch (error) {
-          const status: unknown = error instanceof DetailedError ? error.statusCode : undefined
-          if (status === 401) {
-            return 'コードが正しくありません。時間が経っている場合は、ログインからやり直してください'
-          }
-          if (status === 429)
-            return 'コードの入力が多すぎます。しばらく待ってから再度お試しください'
-          return 'ログインできませんでした。時間をおいて再度お試しください'
-        }
-        return null
-      },
+    validators: { onDynamic: VerifyFieldsSchema },
+    onSubmit: ({ value }) => {
+      verify.mutate(
+        { json: value },
+        {
+          onSuccess: (user) => {
+            queryClient.setQueryData(getAuthMeQueryKey(), user)
+            void navigate({ to: '/' })
+          },
+        },
+      )
     },
   })
+  const verifyStatus: unknown =
+    verify.error instanceof DetailedError ? verify.error.statusCode : undefined
 
   return (
     <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 px-6">
@@ -86,7 +78,7 @@ export function TotpVerifyForm() {
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(event) => {
-                    field.handleChange(event.target.value)
+                    field.handleChange(event.target.value.trim())
                   }}
                 />
               </label>
@@ -98,16 +90,20 @@ export function TotpVerifyForm() {
             </div>
           )}
         </form.Field>
-        <form.Subscribe selector={(state) => state.isSubmitting}>
-          {(isSubmitting) => (
-            <SubmitButton pendingText="確認中..." pending={isSubmitting}>
-              ログイン
-            </SubmitButton>
-          )}
-        </form.Subscribe>
-        <form.Subscribe selector={(state) => state.errorMap.onSubmit}>
-          {(error) => error && <p className="text-sm text-red-500">{error}</p>}
-        </form.Subscribe>
+        <SubmitButton pendingText="確認中..." pending={verify.isPending}>
+          ログイン
+        </SubmitButton>
+        {verify.isError && (
+          <p className="text-sm text-red-500">
+            {verifyStatus === 401 &&
+              'コードが正しくありません。時間が経っている場合は、ログインからやり直してください'}
+            {verifyStatus === 429 &&
+              'コードの入力が多すぎます。しばらく待ってから再度お試しください'}
+            {verifyStatus !== 401 &&
+              verifyStatus !== 429 &&
+              'ログインできませんでした。時間をおいて再度お試しください'}
+          </p>
+        )}
       </form>
       <Link to="/login" className="text-sm text-sky-500 hover:underline">
         ログインからやり直す

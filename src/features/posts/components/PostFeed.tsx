@@ -1,9 +1,9 @@
 import { useQueryErrorResetBoundary } from '@tanstack/react-query'
 import { type ComponentProps, Suspense, useState } from 'react'
 
+import { PostSkeleton } from '@/components/PostSkeleton'
 import { Button } from '@/components/ui/Button'
-import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
-import { PostSkeleton } from '@/components/ui/PostSkeleton'
+import { ErrorBoundary } from '@/lib/ErrorBoundary'
 
 import { PostList } from './PostList'
 

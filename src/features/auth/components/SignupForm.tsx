@@ -8,7 +8,7 @@ import { MdDriveFileRenameOutline, MdOutlineMail, MdPassword } from 'react-icons
 import { SiX } from 'react-icons/si'
 import * as z from 'zod'
 
-import { SubmitButton } from '@/components/ui/SubmitButton'
+import { SubmitButton } from '@/components/SubmitButton'
 import { usePostAuthSignup } from '@/hooks'
 
 const SignupFieldsSchema = z
@@ -44,7 +44,9 @@ const SignupFieldsSchema = z
  *   送信後は入力のたびに検証し直す（`revalidateLogic()`）
  * - 送信: `usePostAuthSignup()`（`POST /api/auth/signup`）。成功したら、2 段階認証の設定（`/two-factor/setup`）へ移る。
  *   2 段階認証は必須なので、設定が終わるまでログインにはならない
- * - 失敗: 409（ユーザー名かメールアドレスが使用済み）とそれ以外でメッセージを分け、フォームの下に表示する
+ * - メールの trim・小文字化と表示名の trim はサーバーの契約（`EmailSchema` / `FullNameSchema`）が行う
+ * - 失敗: `signup.error` の状態コードから文言を選び、フォームの下に表示する。409（ユーザー名か
+ *   メールアドレスが使用済み）とそれ以外でメッセージを分ける
  *
  * ```mermaid
  * sequenceDiagram
@@ -53,8 +55,8 @@ const SignupFieldsSchema = z
  *   participant API as POST /api/auth/signup
  *   participant Router
  *   User->>Form: 4 項目を入力して送信
- *   Form->>Form: SignupFieldsSchema で検証（メールは trim + 小文字化）
- *   Form->>API: signup.mutateAsync({ json })
+ *   Form->>Form: SignupFieldsSchema で検証
+ *   Form->>API: signup.mutate({ json })
  *   alt 201
  *     API-->>Form: 次の手順（setup。Cookie に 2 段階目待ちのトークン）
  *     Form-->>User: toast「アカウントを作成しました」
@@ -73,25 +75,21 @@ export function SignupForm() {
   const form = useForm({
     defaultValues: { email: '', username: '', fullName: '', password: '' },
     validationLogic: revalidateLogic(),
-    validators: {
-      onDynamic: SignupFieldsSchema,
-      onSubmitAsync: async ({ value }) => {
-        try {
-          await signup.mutateAsync({ json: SignupFieldsSchema.parse(value) })
-        } catch (error) {
-          const status: unknown = error instanceof DetailedError ? error.statusCode : undefined
-          if (status === 409) return 'そのユーザー名またはメールアドレスは既に使われています'
-          if (status === 429) {
-            return 'アカウントの作成が多すぎます。しばらく待ってから再度お試しください'
-          }
-          return 'アカウントを作成できませんでした'
-        }
-        toast.success('アカウントを作成しました。続けて 2 段階認証を設定してください')
-        await navigate({ to: '/two-factor/setup' })
-        return null
-      },
+    validators: { onDynamic: SignupFieldsSchema },
+    onSubmit: ({ value }) => {
+      signup.mutate(
+        { json: value },
+        {
+          onSuccess: () => {
+            toast.success('アカウントを作成しました。続けて 2 段階認証を設定してください')
+            void navigate({ to: '/two-factor/setup' })
+          },
+        },
+      )
     },
   })
+  const signupStatus: unknown =
+    signup.error instanceof DetailedError ? signup.error.statusCode : undefined
 
   return (
     <div className="mx-auto flex h-screen max-w-7xl items-center px-10">
@@ -246,16 +244,17 @@ export function SignupForm() {
             )}
           </form.Field>
 
-          <form.Subscribe selector={(state) => state.isSubmitting}>
-            {(isSubmitting) => (
-              <SubmitButton pendingText="処理中..." pending={isSubmitting}>
-                アカウントを作成
-              </SubmitButton>
-            )}
-          </form.Subscribe>
-          <form.Subscribe selector={(state) => state.errorMap.onSubmit}>
-            {(error) => error && <p className="text-sm text-red-500">{error}</p>}
-          </form.Subscribe>
+          <SubmitButton pendingText="処理中..." pending={signup.isPending}>
+            アカウントを作成
+          </SubmitButton>
+          {signup.isError && (
+            <p className="text-sm text-red-500">
+              {signupStatus === 409 && 'そのユーザー名またはメールアドレスは既に使われています'}
+              {signupStatus === 429 &&
+                'アカウントの作成が多すぎます。しばらく待ってから再度お試しください'}
+              {signupStatus !== 409 && signupStatus !== 429 && 'アカウントを作成できませんでした'}
+            </p>
+          )}
         </form>
 
         <div className="mt-6 flex w-full max-w-sm flex-col gap-2">

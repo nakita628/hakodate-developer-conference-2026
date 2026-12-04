@@ -90,6 +90,7 @@ function importBoundary(
   group: string[],
   message: string,
   extraPaths: RestrictedPath[] = [],
+  extraPatterns: { group: string[]; message: string }[] = [],
 ) {
   return {
     files,
@@ -98,7 +99,7 @@ function importBoundary(
         'error',
         {
           paths: [...commonRestrictedPaths, ...extraPaths],
-          patterns: [{ group, message }, parentRelativeImport],
+          patterns: [{ group, message }, ...extraPatterns, parentRelativeImport],
         },
       ],
     },
@@ -1203,22 +1204,67 @@ export function preset(options: PresetOptions = {}) {
 
   // 目的: components/ には純粋な部品（props を受け取って表示するだけ）だけを置く。
   //       データの取得・更新・画面の移動は features に、組み合わせは routes に書く。
+  //       状態・ref・context・フォームの状態を読む hook と class コンポーネントも使わない（同じ props なら同じ見た目にする）。
   // NG:   components/ui/Avatar.tsx で import { useSuspenseAuthMe } from '@/hooks'
   // NG:   components/ui/Modal.tsx で import { useNavigate } from '@tanstack/react-router'
+  // NG:   components/SubmitButton.tsx で import { useFormStatus } from 'react-dom' / import { useState } from 'react'
   // OK:   components/ui/Button.tsx で import type { ButtonHTMLAttributes } from 'react'
+  const componentsBoundary = [
+    ...backendFromFront,
+    '@/hooks',
+    '@/hooks/**',
+    '@/lib',
+    '@/lib/**',
+    '@/features/**',
+    ...pkgGlobs('@tanstack/react-query', '@tanstack/react-router', 'hono'),
+  ]
+  const componentsMessage =
+    'components/ holds pure components only: props in, markup out. Data fetching, mutations, navigation and the API belong in features/; composition belongs in routes/.'
+  const impureMessage =
+    'components/ holds pure components only: the same props must render the same markup. Keep state, refs, context and form status in features/ and pass the result in as props.'
+  const impureReactPaths: RestrictedPath[] = [
+    {
+      name: 'react',
+      importNames: [
+        'useState',
+        'useReducer',
+        'useRef',
+        'useContext',
+        'use',
+        'useTransition',
+        'useDeferredValue',
+        'useActionState',
+        'useOptimistic',
+        'useSyncExternalStore',
+        'useImperativeHandle',
+        'Component',
+        'PureComponent',
+      ],
+      message: impureMessage,
+    },
+    { name: 'react-dom', importNames: ['useFormStatus'], message: impureMessage },
+  ]
   const componentsOverride = importBoundary(
     ['src/components/**'],
+    componentsBoundary,
+    componentsMessage,
+    [routesTypesOnly, ...impureReactPaths],
+  )
+  // 目的: components/ui/ には単一責務の部品だけを置く。ui の部品を組み合わせたものは components/*.tsx に置く。
+  // NG:   components/ui/SubmitButton.tsx で import { Button } from './Button'
+  // OK:   components/SubmitButton.tsx で import { Button } from '@/components/ui/Button'
+  const uiOverride = importBoundary(
+    ['src/components/ui/**'],
+    componentsBoundary,
+    componentsMessage,
+    [routesTypesOnly, ...impureReactPaths],
     [
-      ...backendFromFront,
-      '@/hooks',
-      '@/hooks/**',
-      '@/lib',
-      '@/lib/**',
-      '@/features/**',
-      ...pkgGlobs('@tanstack/react-query', '@tanstack/react-router', 'hono'),
+      {
+        group: ['@/components/**', './*'],
+        message:
+          'components/ui/ holds single-responsibility parts that do not use other components. Put a part that combines ui/ parts in components/*.tsx.',
+      },
     ],
-    'components/ holds pure components only: props in, markup out. Data fetching, mutations, navigation and the API belong in features/; composition belongs in routes/.',
-    [routesTypesOnly],
   )
 
   const lint: OxlintConfig = {
@@ -1238,6 +1284,7 @@ export function preset(options: PresetOptions = {}) {
       ...layerOverrides,
       frontOverride,
       componentsOverride,
+      uiOverride,
       // 目的: domain を純粋関数に保つ。今の時刻・乱数・UUID を domain の中で作らせない。
       // NG:   domain/token.ts で return input.exp < Date.now() / 1000
       // NG:   domain/media.ts で return `${prefix}/${crypto.randomUUID()}`

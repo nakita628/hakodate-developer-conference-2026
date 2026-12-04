@@ -8,8 +8,8 @@ import { BsEmojiSmileFill } from 'react-icons/bs'
 import { CiImageOn } from 'react-icons/ci'
 import { IoCloseSharp } from 'react-icons/io5'
 
+import { SubmitButton } from '@/components/SubmitButton'
 import { Avatar } from '@/components/ui/Avatar'
-import { SubmitButton } from '@/components/ui/SubmitButton'
 import {
   getPostsInfiniteQueryKey,
   getPostsKey,
@@ -83,7 +83,7 @@ const EmojiPicker = lazy(async () => {
  *   無効化する。`['posts']` で始まるキー（`{ feed: 'all' }`・`{ feed: 'following' }`・`{ author }` の
  *   各一覧）がすべて古い扱いになり、画面に出ているものはすぐ取り直される
  * - 失敗時: 入力はそのまま残し、「ポストできませんでした」をトースト表示する
- * - 本文も画像もないときは送信しない。送信中のボタン表示は `<form action>` の `useFormStatus()` に任せる
+ * - 本文も画像もないときは送信しない。送信中のボタン表示は `createPost.isPending` で切り替える
  * - メンションの補完: 本文に `@` と文字を打つと、`useUsers({ query: { q } })`（`GET /api/users?q=`。
  *   キーは `['users', '/users', { query: { q } }]`）で、ユーザー名の先頭が一致するユーザーを入力欄の下に出す。
  *   ↑ ↓ で選び、Enter か Tab（またはクリック）で `@ユーザー名 ` に置き換える。Escape で閉じる。
@@ -370,6 +370,7 @@ export function CreatePost() {
           <SubmitButton
             size="sm"
             pendingText="ポスト中..."
+            pending={createPost.isPending}
             disabled={isTooLong || hasTooManyMentions}
           >
             ポストする

@@ -1,12 +1,11 @@
 import { revalidateLogic, useForm } from '@tanstack/react-form'
 import { DetailedError } from 'hono/client'
 import { useId, useState } from 'react'
-import toast from 'react-hot-toast'
 import * as z from 'zod'
 
+import { SubmitButton } from '@/components/SubmitButton'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
-import { SubmitButton } from '@/components/ui/SubmitButton'
 import { usePostAuthTotpRecoveryCodes } from '@/hooks'
 
 const RecoveryCodesFieldsSchema = z
@@ -18,24 +17,9 @@ const RecoveryCodesFieldsSchema = z
       .refine((value) => new TextEncoder().encode(value).length <= 72, {
         error: 'パスワードが長すぎます（日本語などは 1 文字で 3 バイトとして数えます）',
       }),
-    secondFactorCode: z
-      .string()
-      .trim()
-      .regex(/^([0-9]{6}|[A-Za-z2-7]{4}(-?[A-Za-z2-7]{4}){3})$/u, {
-        error: '認証アプリの 6 桁のコードか、リカバリーコードを入力してください',
-      }),
-  })
-  .readonly()
-
-/** 再認証の失敗（403）の problem document から、違っていた入力（field）と文言（detail）を取り出す */
-const ReauthenticationProblemSchema = z
-  .object({
-    data: z
-      .object({
-        detail: z.string(),
-        field: z.enum(['currentPassword', 'secondFactorCode']),
-      })
-      .readonly(),
+    secondFactorCode: z.string().regex(/^([0-9]{6}|[A-Za-z2-7]{4}(-?[A-Za-z2-7]{4}){3})$/u, {
+      error: '認証アプリの 6 桁のコードか、リカバリーコードを入力してください',
+    }),
   })
   .readonly()
 
@@ -45,14 +29,14 @@ const ReauthenticationProblemSchema = z
  * 現在のパスワードと 2 段階認証のコードを入力して、リカバリーコードを作り直す
  * （`usePostAuthTotpRecoveryCodes()`、`POST /api/auth/totp/recovery-codes`）。成功したら、新しいコードを
  * このモーダルの中で 1 回だけ見せ、テキストファイルでダウンロードできるようにする。前のコードのうち、まだ使っていないものは使えなくなる。
- * 403（パスワードかコードが違う）はサーバーの文言を、応答の field が示す欄の下に、429 はコードの欄の下に出す。
+ * 失敗は `regenerate.error` の状態コードから文言を選び、送信ボタンの下に出す（403 / 429 / それ以外）。
  * 閉じると入力と表示したコードを捨てる。
  *
  * ```mermaid
  * flowchart LR
  *   B[作り直すボタン] --> F[パスワード + コードのフォーム]
  *   F -->|200| L[新しいコードの一覧]
- *   F -->|403 / 429| E[欄の下にエラー]
+ *   F -->|失敗| E[送信ボタンの下にエラー]
  * ```
  */
 export function RecoveryCodesSection() {
@@ -63,40 +47,20 @@ export function RecoveryCodesSection() {
   const form = useForm({
     defaultValues: { currentPassword: '', secondFactorCode: '' },
     validationLogic: revalidateLogic(),
-    validators: {
-      onDynamic: RecoveryCodesFieldsSchema,
-      onSubmitAsync: async ({ value }) => {
-        try {
-          const result = await regenerate.mutateAsync({
-            json: RecoveryCodesFieldsSchema.parse(value),
-          })
-          setRecoveryCodes(result.recoveryCodes)
-        } catch (error) {
-          const status: unknown = error instanceof DetailedError ? error.statusCode : undefined
-          if (status === 403) {
-            const problem = ReauthenticationProblemSchema.safeParse(
-              error instanceof DetailedError ? error.detail : undefined,
-            )
-            if (!problem.success)
-              return { fields: { currentPassword: { message: '入力が正しくありません' } } }
-            const { field, detail } = problem.data.data
-            return { fields: { [field]: { message: detail } } }
-          }
-          if (status === 429) {
-            return {
-              fields: {
-                secondFactorCode: {
-                  message: 'コードの入力が多すぎます。しばらく待ってから再度お試しください',
-                },
-              },
-            }
-          }
-          toast.error('リカバリーコードを作り直せませんでした')
-        }
-        return null
-      },
+    validators: { onDynamic: RecoveryCodesFieldsSchema },
+    onSubmit: ({ value }) => {
+      regenerate.mutate(
+        { json: value },
+        {
+          onSuccess: (result) => {
+            setRecoveryCodes(result.recoveryCodes)
+          },
+        },
+      )
     },
   })
+  const regenerateStatus: unknown =
+    regenerate.error instanceof DetailedError ? regenerate.error.statusCode : undefined
 
   return (
     <div className="mt-6 border-t border-gray-700 pt-4">
@@ -121,6 +85,7 @@ export function RecoveryCodesSection() {
           setOpen(false)
           setRecoveryCodes(null)
           form.reset()
+          regenerate.reset()
         }}
         title="リカバリーコードを作り直す"
       >
@@ -206,7 +171,7 @@ export function RecoveryCodesSection() {
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(event) => {
-                        field.handleChange(event.target.value)
+                        field.handleChange(event.target.value.trim())
                       }}
                     />
                   </label>
@@ -218,13 +183,20 @@ export function RecoveryCodesSection() {
                 </>
               )}
             </form.Field>
-            <form.Subscribe selector={(state) => state.isSubmitting}>
-              {(isSubmitting) => (
-                <SubmitButton size="sm" pendingText="作り直し中..." pending={isSubmitting}>
-                  作り直す
-                </SubmitButton>
-              )}
-            </form.Subscribe>
+            <SubmitButton size="sm" pendingText="作り直し中..." pending={regenerate.isPending}>
+              作り直す
+            </SubmitButton>
+            {regenerate.isError && (
+              <p className="text-sm text-red-500">
+                {regenerateStatus === 403 &&
+                  '現在のパスワードか 2 段階認証のコードが正しくありません'}
+                {regenerateStatus === 429 &&
+                  'コードの入力が多すぎます。しばらく待ってから再度お試しください'}
+                {regenerateStatus !== 403 &&
+                  regenerateStatus !== 429 &&
+                  'リカバリーコードを作り直せませんでした'}
+              </p>
+            )}
           </form>
         )}
       </Modal>

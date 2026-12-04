@@ -6,9 +6,9 @@ import { useId, useState } from 'react'
 import toast from 'react-hot-toast'
 import * as z from 'zod'
 
+import { SubmitButton } from '@/components/SubmitButton'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
-import { SubmitButton } from '@/components/ui/SubmitButton'
 import {
   getAuthMeQueryKey,
   getPostsKey,
@@ -57,12 +57,9 @@ const UpdateProfileFieldsSchema = z
     ]),
     secondFactorCode: z.union([
       z.literal(''),
-      z
-        .string()
-        .trim()
-        .regex(/^([0-9]{6}|[A-Za-z2-7]{4}(-?[A-Za-z2-7]{4}){3})$/u, {
-          error: '認証アプリの 6 桁のコードか、リカバリーコードを入力してください',
-        }),
+      z.string().regex(/^([0-9]{6}|[A-Za-z2-7]{4}(-?[A-Za-z2-7]{4}){3})$/u, {
+        error: '認証アプリの 6 桁のコードか、リカバリーコードを入力してください',
+      }),
     ]),
   })
   .readonly()
@@ -84,23 +81,9 @@ const DeleteAccountFieldsSchema = z
       .refine((value) => new TextEncoder().encode(value).length <= 72, {
         error: 'パスワードが長すぎます（日本語などは 1 文字で 3 バイトとして数えます）',
       }),
-    secondFactorCode: z
-      .string()
-      .trim()
-      .regex(/^([0-9]{6}|[A-Za-z2-7]{4}(-?[A-Za-z2-7]{4}){3})$/u, {
-        error: '認証アプリの 6 桁のコードか、リカバリーコードを入力してください',
-      }),
-  })
-  .readonly()
-
-const ReauthenticationProblemSchema = z
-  .object({
-    data: z
-      .object({
-        detail: z.string(),
-        field: z.enum(['currentPassword', 'secondFactorCode']),
-      })
-      .readonly(),
+    secondFactorCode: z.string().regex(/^([0-9]{6}|[A-Za-z2-7]{4}(-?[A-Za-z2-7]{4}){3})$/u, {
+      error: '認証アプリの 6 桁のコードか、リカバリーコードを入力してください',
+    }),
   })
   .readonly()
 
@@ -109,11 +92,12 @@ const ReauthenticationProblemSchema = z
  *
  * - **編集モーダル**: 表示名・自己紹介・リンク・パスワードを変更する（`usePatchUsersMe()`、
  *   `PATCH /api/users/me`）。パスワードは「新しいパスワード」を入力したときだけ送り、そのときは 2 段階認証の
- *   コードも求める（ステップアップ認証）。成功するとトーストを出してモーダルを閉じる。403（現在のパスワードか
- *   コードが違う）はサーバーの文言を、応答の field が示す欄の下に出す。429 はコードの欄の下に、それ以外の失敗はトーストで知らせる
+ *   コードも求める（ステップアップ認証）。成功するとトーストを出してモーダルを閉じる
  * - **削除モーダル**: 編集モーダルの「アカウントを削除」から開く。現在のパスワードと 2 段階認証のコードを入力して
  *   アカウントを削除する（`useDeleteUsersMe()`、`DELETE /api/users/me`）。成功するとキャッシュを
  *   すべて破棄して `/login` へ移動する。閉じると入力をリセットする
+ * - **失敗**: どちらのモーダルも、mutation の error の状態コードから文言を選び、送信ボタンの下に出す。
+ *   403（現在のパスワードかコードが違う）/ 429（コードの入力が多すぎる）/ それ以外
  *
  * フォームの初期値は `useSuspenseAuthMe()` の自分の情報。カバー画像・アイコンの変更はここではなく
  * `ProfileView` で行う。
@@ -164,92 +148,54 @@ export function EditProfileModal() {
       secondFactorCode: '',
     },
     validationLogic: revalidateLogic(),
-    validators: {
-      onDynamic: UpdateProfileFieldsSchema,
-      onSubmitAsync: async ({ value, formApi }) => {
-        const { fullName, bio, link, currentPassword, newPassword, secondFactorCode } = value
-        try {
-          await updateProfile.mutateAsync({
-            form: {
-              fullName,
-              bio,
-              link,
-              ...(newPassword && currentPassword
-                ? { currentPassword, newPassword, secondFactorCode: secondFactorCode.trim() }
-                : {}),
-            },
-          })
-        } catch (error) {
-          const status: unknown = error instanceof DetailedError ? error.statusCode : undefined
-          if (status === 403) {
-            const problem = ReauthenticationProblemSchema.safeParse(
-              error instanceof DetailedError ? error.detail : undefined,
-            )
-            if (!problem.success)
-              return { fields: { currentPassword: { message: '入力が正しくありません' } } }
-            const { field, detail } = problem.data.data
-            return { fields: { [field]: { message: detail } } }
-          }
-          if (status === 429) {
-            return {
-              fields: {
-                secondFactorCode: {
-                  message: 'コードの入力が多すぎます。しばらく待ってから再度お試しください',
-                },
-              },
-            }
-          }
-          toast.error('更新できませんでした')
-          return null
-        }
-        toast.success('プロフィールを更新しました')
-        formApi.resetField('currentPassword')
-        formApi.resetField('newPassword')
-        formApi.resetField('secondFactorCode')
-        setOpen(false)
-        return null
-      },
+    validators: { onDynamic: UpdateProfileFieldsSchema },
+    onSubmit: ({ value, formApi }) => {
+      const { fullName, bio, link, currentPassword, newPassword, secondFactorCode } = value
+      updateProfile.mutate(
+        {
+          form: {
+            fullName,
+            bio,
+            link,
+            ...(newPassword && currentPassword
+              ? { currentPassword, newPassword, secondFactorCode }
+              : {}),
+          },
+        },
+        {
+          onSuccess: () => {
+            toast.success('プロフィールを更新しました')
+            formApi.resetField('currentPassword')
+            formApi.resetField('newPassword')
+            formApi.resetField('secondFactorCode')
+            setOpen(false)
+          },
+        },
+      )
     },
   })
+  const updateStatus: unknown =
+    updateProfile.error instanceof DetailedError ? updateProfile.error.statusCode : undefined
 
   const deleteForm = useForm({
     defaultValues: { currentPassword: '', secondFactorCode: '' },
     validationLogic: revalidateLogic(),
-    validators: {
-      onDynamic: DeleteAccountFieldsSchema,
-      onSubmitAsync: async ({ value }) => {
-        try {
-          await deleteAccount.mutateAsync({ json: DeleteAccountFieldsSchema.parse(value) })
-        } catch (error) {
-          const status: unknown = error instanceof DetailedError ? error.statusCode : undefined
-          if (status === 403) {
-            const problem = ReauthenticationProblemSchema.safeParse(
-              error instanceof DetailedError ? error.detail : undefined,
-            )
-            if (!problem.success)
-              return { fields: { currentPassword: { message: '入力が正しくありません' } } }
-            const { field, detail } = problem.data.data
-            return { fields: { [field]: { message: detail } } }
-          }
-          if (status === 429) {
-            return {
-              fields: {
-                secondFactorCode: {
-                  message: 'コードの入力が多すぎます。しばらく待ってから再度お試しください',
-                },
-              },
-            }
-          }
-          toast.error('アカウントを削除できませんでした。時間をおいて再度お試しください')
-          return null
-        }
-        queryClient.clear()
-        toast.success('アカウントを削除しました')
-        await navigate({ to: '/login' })
-        return null
-      },
+    validators: { onDynamic: DeleteAccountFieldsSchema },
+    onSubmit: ({ value }) => {
+      deleteAccount.mutate(
+        { json: value },
+        {
+          onSuccess: () => {
+            queryClient.clear()
+            toast.success('アカウントを削除しました')
+            void navigate({ to: '/login' })
+          },
+        },
+      )
     },
   })
+  const deleteStatus: unknown =
+    deleteAccount.error instanceof DetailedError ? deleteAccount.error.statusCode : undefined
 
   return (
     <>
@@ -267,6 +213,7 @@ export function EditProfileModal() {
         onClose={() => {
           setOpen(false)
           updateForm.reset()
+          updateProfile.reset()
         }}
         title="プロフィールを編集"
       >
@@ -472,7 +419,7 @@ export function EditProfileModal() {
                         value={field.state.value}
                         onBlur={field.handleBlur}
                         onChange={(event) => {
-                          field.handleChange(event.target.value)
+                          field.handleChange(event.target.value.trim())
                         }}
                       />
                     </label>
@@ -489,13 +436,17 @@ export function EditProfileModal() {
               </updateForm.Field>
             </div>
           </div>
-          <updateForm.Subscribe selector={(state) => state.isSubmitting}>
-            {(isSubmitting) => (
-              <SubmitButton size="sm" pendingText="更新中..." pending={isSubmitting}>
-                保存
-              </SubmitButton>
-            )}
-          </updateForm.Subscribe>
+          <SubmitButton size="sm" pendingText="更新中..." pending={updateProfile.isPending}>
+            保存
+          </SubmitButton>
+          {updateProfile.isError && (
+            <p className="text-sm text-red-500">
+              {updateStatus === 403 && '現在のパスワードか 2 段階認証のコードが正しくありません'}
+              {updateStatus === 429 &&
+                'コードの入力が多すぎます。しばらく待ってから再度お試しください'}
+              {updateStatus !== 403 && updateStatus !== 429 && '更新できませんでした'}
+            </p>
+          )}
         </form>
 
         <DevicesSection />
@@ -512,6 +463,7 @@ export function EditProfileModal() {
             onClick={() => {
               setOpen(false)
               updateForm.reset()
+              updateProfile.reset()
               setDeleteOpen(true)
             }}
             className="mt-3 cursor-pointer rounded-full border border-red-600 px-4 py-1 text-sm font-bold text-red-500 transition-colors hover:bg-red-600/10"
@@ -526,6 +478,7 @@ export function EditProfileModal() {
         onClose={() => {
           setDeleteOpen(false)
           deleteForm.reset()
+          deleteAccount.reset()
         }}
         title="アカウントを削除"
       >
@@ -593,7 +546,7 @@ export function EditProfileModal() {
                     value={field.state.value}
                     onBlur={field.handleBlur}
                     onChange={(event) => {
-                      field.handleChange(event.target.value)
+                      field.handleChange(event.target.value.trim())
                     }}
                   />
                 </label>
@@ -605,18 +558,24 @@ export function EditProfileModal() {
               </>
             )}
           </deleteForm.Field>
-          <deleteForm.Subscribe selector={(state) => state.isSubmitting}>
-            {(isSubmitting) => (
-              <SubmitButton
-                variant="danger"
-                size="sm"
-                pendingText="削除中..."
-                pending={isSubmitting}
-              >
-                完全に削除する
-              </SubmitButton>
-            )}
-          </deleteForm.Subscribe>
+          <SubmitButton
+            variant="danger"
+            size="sm"
+            pendingText="削除中..."
+            pending={deleteAccount.isPending}
+          >
+            完全に削除する
+          </SubmitButton>
+          {deleteAccount.isError && (
+            <p className="text-sm text-red-500">
+              {deleteStatus === 403 && '現在のパスワードか 2 段階認証のコードが正しくありません'}
+              {deleteStatus === 429 &&
+                'コードの入力が多すぎます。しばらく待ってから再度お試しください'}
+              {deleteStatus !== 403 &&
+                deleteStatus !== 429 &&
+                'アカウントを削除できませんでした。時間をおいて再度お試しください'}
+            </p>
+          )}
         </form>
       </Modal>
     </>

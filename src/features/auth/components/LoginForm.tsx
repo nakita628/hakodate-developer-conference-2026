@@ -7,7 +7,7 @@ import { MdPassword } from 'react-icons/md'
 import { SiX } from 'react-icons/si'
 import * as z from 'zod'
 
-import { SubmitButton } from '@/components/ui/SubmitButton'
+import { SubmitButton } from '@/components/SubmitButton'
 import { usePostAuthLogin } from '@/hooks'
 
 const LoginFieldsSchema = z
@@ -33,8 +33,8 @@ const LoginFieldsSchema = z
  *   エラーを出さず、送信後は入力のたびに検証し直す
  * - 送信: `usePostAuthLogin()`（`POST /api/auth/login`）。パスワードが合っていれば、応答の次の手順に合わせて
  *   2 段階認証の設定（`/two-factor/setup`）かコードの入力（`/two-factor/verify`）へ移る。ログインはまだ終わっていない
- * - 失敗: 401 なら「ユーザー名またはパスワードが正しくありません」、それ以外（障害・通信の失敗）は
- *   「ログインできませんでした」をフォームの下に表示する
+ * - 失敗: `login.error` の状態コードから文言を選び、フォームの下に表示する。401 なら
+ *   「ユーザー名またはパスワードが正しくありません」、それ以外（障害・通信の失敗）は「ログインできませんでした」
  *
  * ```mermaid
  * sequenceDiagram
@@ -44,7 +44,7 @@ const LoginFieldsSchema = z
  *   participant Router
  *   User->>Form: ユーザー名 / パスワードを入力して送信
  *   Form->>Form: LoginFieldsSchema で検証（不正なら項目の下にエラー）
- *   Form->>API: login.mutateAsync({ json })
+ *   Form->>API: login.mutate({ json })
  *   alt 200
  *     API-->>Form: 次の手順（setup / verify。Cookie に 2 段階目待ちのトークン）
  *     Form->>Router: navigate（/two-factor/setup か /two-factor/verify）
@@ -61,23 +61,20 @@ export function LoginForm() {
   const form = useForm({
     defaultValues: { username: '', password: '' },
     validationLogic: revalidateLogic(),
-    validators: {
-      onDynamic: LoginFieldsSchema,
-      onSubmitAsync: async ({ value }) => {
-        try {
-          const { step } = await login.mutateAsync({ json: LoginFieldsSchema.parse(value) })
-          await navigate({ to: step === 'setup' ? '/two-factor/setup' : '/two-factor/verify' })
-        } catch (error) {
-          const status: unknown = error instanceof DetailedError ? error.statusCode : undefined
-          if (status === 401) return 'ユーザー名またはパスワードが正しくありません'
-          if (status === 429)
-            return 'ログインの試行が多すぎます。しばらく待ってから再度お試しください'
-          return 'ログインできませんでした。時間をおいて再度お試しください'
-        }
-        return null
-      },
+    validators: { onDynamic: LoginFieldsSchema },
+    onSubmit: ({ value }) => {
+      login.mutate(
+        { json: value },
+        {
+          onSuccess: ({ step }) => {
+            void navigate({ to: step === 'setup' ? '/two-factor/setup' : '/two-factor/verify' })
+          },
+        },
+      )
     },
   })
+  const loginStatus: unknown =
+    login.error instanceof DetailedError ? login.error.statusCode : undefined
 
   return (
     <div className="mx-auto flex h-screen max-w-7xl items-center px-10">
@@ -164,16 +161,19 @@ export function LoginForm() {
             )}
           </form.Field>
 
-          <form.Subscribe selector={(state) => state.isSubmitting}>
-            {(isSubmitting) => (
-              <SubmitButton pendingText="処理中..." pending={isSubmitting}>
-                ログイン
-              </SubmitButton>
-            )}
-          </form.Subscribe>
-          <form.Subscribe selector={(state) => state.errorMap.onSubmit}>
-            {(error) => error && <p className="text-sm text-red-500">{error}</p>}
-          </form.Subscribe>
+          <SubmitButton pendingText="処理中..." pending={login.isPending}>
+            ログイン
+          </SubmitButton>
+          {login.isError && (
+            <p className="text-sm text-red-500">
+              {loginStatus === 401 && 'ユーザー名またはパスワードが正しくありません'}
+              {loginStatus === 429 &&
+                'ログインの試行が多すぎます。しばらく待ってから再度お試しください'}
+              {loginStatus !== 401 &&
+                loginStatus !== 429 &&
+                'ログインできませんでした。時間をおいて再度お試しください'}
+            </p>
+          )}
         </form>
 
         <div className="mt-6 flex w-full max-w-sm flex-col gap-2">

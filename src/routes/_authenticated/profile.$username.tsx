@@ -1,7 +1,7 @@
 import { createFileRoute, type ErrorComponentProps } from '@tanstack/react-router'
 import { DetailedError } from 'hono/client'
 
-import { ProfileHeaderSkeleton } from '@/components/ui/ProfileHeaderSkeleton'
+import { ProfileHeaderSkeleton } from '@/components/ProfileHeaderSkeleton'
 import { PostFeed } from '@/features/posts/components/PostFeed'
 import { ProfileView } from '@/features/profile/components/ProfileView'
 import { FollowButton } from '@/features/users/components/FollowButton'

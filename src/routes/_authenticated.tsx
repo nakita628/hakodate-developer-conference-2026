@@ -2,10 +2,10 @@ import { createFileRoute, Outlet, redirect, useRouter } from '@tanstack/react-ro
 import { Suspense } from 'react'
 
 import { Button } from '@/components/ui/Button'
-import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { Sidebar } from '@/features/auth/components/Sidebar'
 import { fetchAuthUser } from '@/features/auth/guard'
 import { RightPanel } from '@/features/users/components/RightPanel'
+import { ErrorBoundary } from '@/lib/ErrorBoundary'
 
 /**
  * ログインが必要な画面をまとめるレイアウトルート（URL には現れない pathless ルート）。

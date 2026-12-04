@@ -65,7 +65,9 @@ test.describe('アカウント', () => {
     await dialog.getByLabel('2 段階認証のコード', { exact: true }).fill('000000')
     await dialog.getByRole('button', { name: '保存' }).click()
 
-    await expect(dialog.getByText('2 段階認証のコードが正しくありません')).toBeVisible()
+    await expect(
+      dialog.getByText('現在のパスワードか 2 段階認証のコードが正しくありません'),
+    ).toBeVisible()
     expect(await canLogIn(request, user)).toBe(true)
 
     const withoutCode = await page.request.patch('/api/users/me', {
@@ -98,7 +100,7 @@ test.describe('アカウント', () => {
   })
 
   // 守るもの: 再認証の失敗とセッション切れの区別。現在のパスワードが違うときは 403 で、ログインしたまま
-  // 「現在のパスワードが正しくありません」と表示する（401 はセッションがない・無効なときだけ）。
+  // 「現在のパスワードか 2 段階認証のコードが正しくありません」と表示する（401 はセッションがない・無効なときだけ）。
   test('現在のパスワードを間違えると、ログインしたまま理由が表示され、アカウントは消えない', async ({
     browser,
     page,
@@ -115,7 +117,9 @@ test.describe('アカウント', () => {
     await dialog.getByLabel('2 段階認証のコード', { exact: true }).fill(nextRecoveryCode(user))
     await dialog.getByRole('button', { name: '完全に削除する' }).click()
 
-    await expect(dialog.getByText('現在のパスワードが正しくありません')).toBeVisible()
+    await expect(
+      dialog.getByText('現在のパスワードか 2 段階認証のコードが正しくありません'),
+    ).toBeVisible()
     expect(await canLogIn(request, user)).toBe(true)
 
     const wrong = await page.request.delete('/api/users/me', {

@@ -6,8 +6,8 @@ import { useId, useState } from 'react'
 import { renderSVG } from 'uqr'
 import * as z from 'zod'
 
+import { SubmitButton } from '@/components/SubmitButton'
 import { Button } from '@/components/ui/Button'
-import { SubmitButton } from '@/components/ui/SubmitButton'
 import { getAuthMeQueryKey, usePostAuthTotpConfirm } from '@/hooks'
 
 const ConfirmFieldsSchema = z
@@ -36,26 +36,21 @@ export function TotpSetup({ secret, uri }: { secret: string; uri: string }) {
   const form = useForm({
     defaultValues: { code: '' },
     validationLogic: revalidateLogic(),
-    validators: {
-      onDynamic: ConfirmFieldsSchema,
-      onSubmitAsync: async ({ value }) => {
-        try {
-          const enrollment = await confirm.mutateAsync({ json: value })
-          queryClient.setQueryData(getAuthMeQueryKey(), enrollment.user)
-          setRecoveryCodes(enrollment.recoveryCodes)
-        } catch (error) {
-          const status: unknown = error instanceof DetailedError ? error.statusCode : undefined
-          if (status === 401) {
-            return 'コードが正しくありません。時間が経っている場合は、ログインからやり直してください'
-          }
-          if (status === 429)
-            return 'コードの入力が多すぎます。しばらく待ってから再度お試しください'
-          return '設定できませんでした。時間をおいて再度お試しください'
-        }
-        return null
-      },
+    validators: { onDynamic: ConfirmFieldsSchema },
+    onSubmit: ({ value }) => {
+      confirm.mutate(
+        { json: value },
+        {
+          onSuccess: (enrollment) => {
+            queryClient.setQueryData(getAuthMeQueryKey(), enrollment.user)
+            setRecoveryCodes(enrollment.recoveryCodes)
+          },
+        },
+      )
     },
   })
+  const confirmStatus: unknown =
+    confirm.error instanceof DetailedError ? confirm.error.statusCode : undefined
 
   if (recoveryCodes !== null) {
     return (
@@ -168,16 +163,20 @@ export function TotpSetup({ secret, uri }: { secret: string; uri: string }) {
             </div>
           )}
         </form.Field>
-        <form.Subscribe selector={(state) => state.isSubmitting}>
-          {(isSubmitting) => (
-            <SubmitButton pendingText="確認中..." pending={isSubmitting}>
-              確認する
-            </SubmitButton>
-          )}
-        </form.Subscribe>
-        <form.Subscribe selector={(state) => state.errorMap.onSubmit}>
-          {(error) => error && <p className="text-sm text-red-500">{error}</p>}
-        </form.Subscribe>
+        <SubmitButton pendingText="確認中..." pending={confirm.isPending}>
+          確認する
+        </SubmitButton>
+        {confirm.isError && (
+          <p className="text-sm text-red-500">
+            {confirmStatus === 401 &&
+              'コードが正しくありません。時間が経っている場合は、ログインからやり直してください'}
+            {confirmStatus === 429 &&
+              'コードの入力が多すぎます。しばらく待ってから再度お試しください'}
+            {confirmStatus !== 401 &&
+              confirmStatus !== 429 &&
+              '設定できませんでした。時間をおいて再度お試しください'}
+          </p>
+        )}
       </form>
     </div>
   )
