@@ -7,6 +7,7 @@ import toast from 'react-hot-toast'
 import { BsEmojiSmileFill } from 'react-icons/bs'
 import { CiImageOn } from 'react-icons/ci'
 import { IoCloseSharp } from 'react-icons/io5'
+import * as z from 'zod'
 
 import { SubmitButton } from '@/components/SubmitButton'
 import { Avatar } from '@/components/ui/Avatar'
@@ -20,25 +21,20 @@ import {
 
 import { MENTION_RE, MentionSuggestions } from './MentionSuggestions'
 
-const MAX_TEXT_LENGTH = 280
-const MAX_MENTIONS = 10
-
 /**
- * 本文に書かれたメンション（`@ユーザー名`）の人数を数える。同じユーザーは 1 人と数え、大文字・小文字は区別しない。
- * 実在しないユーザー名も数える（サーバーの入口の検証と同じ数え方）。
- *
- * @param text - 入力欄の本文
- * @returns メンションの人数
- *
- * @example
- * ```ts
- * readMentionCount('@alice @Bob @ALICE mail@example.com') // => 2
- * ```
+ * main.tsp の PostText を写したもの。画像だけのポストがあるので、空の本文（`min(1)`）はここでは弾かない。
+ * メンションは同じユーザーを 1 人と数え、大文字・小文字は区別しない（サーバーと同じ数え方）。
  */
-function readMentionCount(text: string) {
-  return new Set(Array.from(text.matchAll(MENTION_RE), (match) => (match[1] ?? '').toLowerCase()))
-    .size
-}
+const PostTextSchema = z
+  .string()
+  .trim()
+  .max(280, { error: '本文は 280 文字以内で入力してください' })
+  .refine(
+    (value) =>
+      new Set(Array.from(value.matchAll(MENTION_RE), (match) => (match[1] ?? '').toLowerCase()))
+        .size <= 10,
+    { error: 'メンションは 10 人までにしてください' },
+  )
 
 /**
  * 入力中のメンション（カーソルの直前にある、書きかけの `@ユーザー名`）を読み取る。
@@ -89,10 +85,8 @@ const EmojiPicker = lazy(async () => {
  *   ↑ ↓ で選び、Enter か Tab（またはクリック）で `@ユーザー名 ` に置き換える。Escape で閉じる。
  *   打つたびに通信が走らないよう、検索語は `useDeferredValue` で遅らせ、同じ検索語の結果は 1 分間キャッシュを使う。
  *   次の結果が届くまでは前の候補を出したままにする（`keepPreviousData`）。日本語入力の変換中のキーは補完に使わない
- * - メンション（`@ユーザー名`）が {@link MAX_MENTIONS} 人を超えたら、同じように入力欄の下にエラーを出し、送信しない
- *   （同じユーザーは 1 人と数える。サーバーも同じ数え方で 422 にする）
- * - 本文が {@link MAX_TEXT_LENGTH} 文字（前後の空白を除く）を超えたら入力欄の下にエラーを出し、送信しない。
- *   サーバーも同じ上限で弾くが、送ってから失敗のトーストを見せるより入力中に気づけるほうがよいため
+ * - 本文を {@link PostTextSchema}（280 文字まで・メンション 10 人まで）で検証し、通らなければ入力欄の下にエラーを出し、
+ *   送信しない。サーバーも同じルールで弾くが、送ってから失敗のトーストを見せるより入力中に気づけるほうがよいため
  *
  * ```mermaid
  * sequenceDiagram
@@ -144,8 +138,7 @@ export function CreatePost() {
   const textRef = useRef<HTMLTextAreaElement>(null)
   const textId = useId()
   const mentionListId = useId()
-  const isTooLong = text.trim().length > MAX_TEXT_LENGTH
-  const hasTooManyMentions = readMentionCount(text) > MAX_MENTIONS
+  const textIssues = PostTextSchema.safeParse(text).error?.issues ?? []
 
   // 入力中のメンション（カーソルの直前の `@al`）。Escape で閉じたものは、`@` の位置で覚えておいて出さない
   const [caret, setCaret] = useState(0)
@@ -198,7 +191,7 @@ export function CreatePost() {
         className="flex w-full flex-col gap-2"
         action={async () => {
           const hasText = text.trim() !== ''
-          if ((!hasText && img === null) || isTooLong || hasTooManyMentions) return
+          if ((!hasText && img === null) || textIssues.length > 0) return
           try {
             await createPost.mutateAsync({
               form: {
@@ -269,14 +262,11 @@ export function CreatePost() {
             />
           )}
         </div>
-        {hasTooManyMentions && (
-          <p className="text-sm text-red-500">メンションは {MAX_MENTIONS} 人までにしてください</p>
-        )}
-        {isTooLong && (
-          <p className="text-sm text-red-500">
-            本文は {MAX_TEXT_LENGTH} 文字以内で入力してください
+        {textIssues.map((issue) => (
+          <p key={issue.message} className="text-sm text-red-500">
+            {issue.message}
           </p>
-        )}
+        ))}
         {img !== null && (
           <div className="relative mx-auto w-72">
             <button
@@ -371,7 +361,7 @@ export function CreatePost() {
             size="sm"
             pendingText="ポスト中..."
             pending={createPost.isPending}
-            disabled={isTooLong || hasTooManyMentions}
+            disabled={textIssues.length > 0}
           >
             ポストする
           </SubmitButton>
