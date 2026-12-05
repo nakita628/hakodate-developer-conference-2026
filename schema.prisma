@@ -52,6 +52,12 @@ model User {
   posts             Post[]
   /// このユーザーのリポスト
   reposts           Repost[]
+  /// このユーザーのいいね
+  likes             Like[]
+  /// このユーザーのブックマーク
+  bookmarks         Bookmark[]
+  /// このユーザーが書いたコメント
+  comments          Comment[]
   /// このユーザーがフォローしている関係（このユーザーがフォローする側）
   following         Follow[]       @relation("Following")
   /// このユーザーをフォローしている関係（このユーザーがフォローされる側）
@@ -139,9 +145,15 @@ model Post {
   author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
   /// リポスト
   reposts   Repost[]
+  /// いいね
+  likes     Like[]
+  /// ブックマーク
+  bookmarks Bookmark[]
+  /// コメント
+  comments  Comment[]
   /// 本文に書かれたメンション
   mentions  Mention[]
-  /// この投稿についての通知（メンション）
+  /// この投稿についての通知（メンション・いいね・コメント）
   notifications Notification[]
 
   @@index([createdAt])
@@ -186,6 +198,67 @@ model Repost {
   @@map("reposts")
 }
 
+model Like {
+  /// いいねしたユーザーの ID
+  userId    String
+  /// いいねされた投稿の ID
+  postId    String
+  /// 作成日時
+  createdAt DateTime @default(now())
+  /// いいねしたユーザー
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// いいねされた投稿
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([userId, postId])
+  /// 投稿ごとのいいね数の集計
+  @@index([postId])
+  @@map("likes")
+}
+
+model Bookmark {
+  /// ブックマークしたユーザーの ID
+  userId    String
+  /// ブックマークされた投稿の ID
+  postId    String
+  /// 作成日時
+  createdAt DateTime @default(now())
+  /// ブックマークしたユーザー
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// ブックマークされた投稿
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([userId, postId])
+  /// ブックマークの一覧（ブックマークした順のページ送り）
+  @@index([userId, createdAt])
+  /// 投稿を削除したときのカスケード削除
+  @@index([postId])
+  @@map("bookmarks")
+}
+
+model Comment {
+  /// コメント ID
+  id        String   @id @default(cuid(2))
+  /// 本文
+  text      String
+  /// コメントされた投稿の ID
+  postId    String
+  /// コメントを書いたユーザーの ID
+  authorId  String
+  /// 作成日時
+  createdAt DateTime @default(now())
+  /// コメントされた投稿
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  /// コメントを書いたユーザー
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  /// 投稿ごとのコメントの一覧（新しい順のページ送り）と、コメント数の集計
+  @@index([postId, createdAt])
+  /// ユーザーを削除したときのカスケード削除
+  @@index([authorId])
+  @@map("comments")
+}
+
 model Mention {
   /// 投稿 ID
   postId    String
@@ -214,7 +287,7 @@ model Notification {
   fromId    String
   /// 通知先ユーザーの ID
   toId      String
-  /// 通知のもとになった投稿の ID（mention のときだけ。follow では null）
+  /// 通知のもとになった投稿の ID（mention / like / comment のとき。follow では null）
   postId    String?
   /// 作成日時
   createdAt DateTime @default(now())
@@ -225,7 +298,7 @@ model Notification {
   /// 通知のもとになった投稿（投稿を削除すると通知も消える）
   post      Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
 
-  /// mention は投稿ごとに 1 件。SQLite は NULL どうしを別の値として扱うので、postId が null の follow はこの制約では重複を防げない（usecase が先に確かめる）
+  /// mention / like / comment は、送り主・宛先・投稿の組ごとに 1 件（同じ投稿に何度コメントしても通知は 1 件）。SQLite は NULL どうしを別の値として扱うので、postId が null の follow はこの制約では重複を防げない（usecase が先に確かめる）
   @@unique([fromId, toId, type, postId])
   @@index([toId, createdAt])
   @@map("notifications")
@@ -236,4 +309,8 @@ enum NotificationType {
   follow
   /// 投稿でメンションされた
   mention
+  /// 投稿にいいねされた
+  like
+  /// 投稿にコメントされた
+  comment
 }

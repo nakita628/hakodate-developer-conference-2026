@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import toast from 'react-hot-toast'
-import { FaAt, FaTrash, FaUser } from 'react-icons/fa'
+import { FaAt, FaComment, FaHeart, FaTrash, FaUser } from 'react-icons/fa'
 
 import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
@@ -14,9 +14,17 @@ import {
 } from '@/hooks'
 import { notificationsPagination } from '@/utils'
 
+/** 通知の種類ごとの文言（`@ユーザー名` のあとに続ける） */
+const NOTIFICATION_MESSAGES = {
+  follow: 'さんにフォローされました',
+  mention: 'さんにメンションされました',
+  like: 'さんがポストにいいねしました',
+  comment: 'さんがポストにコメントしました',
+} as const
+
 /**
- * `/notifications` の通知一覧。「〜さんにフォローされました」と「〜さんにメンションされました」
- * （メンションされたポストの本文を 2 行まで添える）を新しい順に並べ、各行から相手のプロフィールへ移動できる。
+ * `/notifications` の通知一覧。フォロー・メンション・いいね・コメントの通知（文言は {@link NOTIFICATION_MESSAGES}。
+ * ポストについての通知には、そのポストの本文を 2 行まで添える）を新しい順に並べ、各行から相手のプロフィールへ移動できる。
  * 0 件なら「通知はありません」を表示する。
  *
  * - データ: `useSuspenseInfiniteNotifications({ query: {} }, notificationsPagination)`（`GET /api/notifications`）。
@@ -116,10 +124,17 @@ export function NotificationList() {
       <ul>
         {notifications.map((n) => (
           <li key={n.id} className="flex items-center gap-2 border-b border-gray-700 p-4">
-            {n.type === 'mention' ? (
+            {n.type === 'mention' && (
               <FaAt aria-hidden="true" className="h-7 w-7 shrink-0 text-sky-500" />
-            ) : (
+            )}
+            {n.type === 'follow' && (
               <FaUser aria-hidden="true" className="h-7 w-7 shrink-0 text-sky-500" />
+            )}
+            {n.type === 'like' && (
+              <FaHeart aria-hidden="true" className="h-7 w-7 shrink-0 text-pink-500" />
+            )}
+            {n.type === 'comment' && (
+              <FaComment aria-hidden="true" className="h-7 w-7 shrink-0 text-sky-500" />
             )}
             <Link
               to="/profile/$username"
@@ -130,11 +145,7 @@ export function NotificationList() {
               <div className="flex min-w-0 flex-col">
                 <div className="flex gap-1">
                   <span className="font-bold">@{n.from.username}</span>
-                  <span>
-                    {n.type === 'mention'
-                      ? 'さんにメンションされました'
-                      : 'さんにフォローされました'}
-                  </span>
+                  <span>{NOTIFICATION_MESSAGES[n.type]}</span>
                 </div>
                 {n.post?.text !== undefined && (
                   <p className="line-clamp-2 text-sm [overflow-wrap:anywhere] text-gray-500">

@@ -41,6 +41,15 @@ const kentaSummary = {
   profileImg: null,
 } as const
 
+const noEngagement = {
+  likeCounts: [],
+  likedPostIds: [],
+  commentCounts: [],
+  bookmarkedPostIds: [],
+} as const
+
+const zeroEngagement = { likeCount: 0, liked: false, commentCount: 0, bookmarked: false } as const
+
 describe('makePosts', () => {
   test('本文だけのポストを、リポスト 0 件・メンションなしで組み立てる', () => {
     const createdAt = new Date('2026-07-18T08:15:30.104Z')
@@ -58,7 +67,13 @@ describe('makePosts', () => {
             updatedAt,
           },
         ],
-        postParts: { authors: [kenta], repostCounts: [], repostedPostIds: [], mentions: [] },
+        postParts: {
+          authors: [kenta],
+          repostCounts: [],
+          repostedPostIds: [],
+          ...noEngagement,
+          mentions: [],
+        },
       }),
     ).toStrictEqual([
       {
@@ -67,6 +82,7 @@ describe('makePosts', () => {
         author: kentaSummary,
         repostCount: 0,
         reposted: false,
+        ...zeroEngagement,
         mentions: [],
         createdAt,
         updatedAt,
@@ -89,7 +105,13 @@ describe('makePosts', () => {
             updatedAt: createdAt,
           },
         ],
-        postParts: { authors: [haruka], repostCounts: [], repostedPostIds: [], mentions: [] },
+        postParts: {
+          authors: [haruka],
+          repostCounts: [],
+          repostedPostIds: [],
+          ...noEngagement,
+          mentions: [],
+        },
       }),
     ).toStrictEqual([
       {
@@ -98,6 +120,7 @@ describe('makePosts', () => {
         author: harukaSummary,
         repostCount: 0,
         reposted: false,
+        ...zeroEngagement,
         mentions: [],
         createdAt,
         updatedAt: createdAt,
@@ -105,7 +128,7 @@ describe('makePosts', () => {
     ])
   })
 
-  test('リポストの件数・自分がリポスト済みか・リポストした人・メンションされた人を付ける', () => {
+  test('リポスト・いいね・コメントの件数、自分がリポスト / いいね / ブックマーク済みか、リポストした人・メンションされた人を付ける', () => {
     const createdAt = new Date('2026-07-18T09:41:07.552Z')
     expect(
       makePosts({
@@ -127,6 +150,13 @@ describe('makePosts', () => {
             { postId: 'w1epvg2nyemo4x81kuypi1ep', count: 3 },
           ],
           repostedPostIds: [{ postId: 'is1dtapjytf21f5vavf2g7q0' }],
+          likeCounts: [
+            { postId: 'is1dtapjytf21f5vavf2g7q0', count: 31 },
+            { postId: 'w1epvg2nyemo4x81kuypi1ep', count: 4 },
+          ],
+          likedPostIds: [{ postId: 'is1dtapjytf21f5vavf2g7q0' }],
+          commentCounts: [{ postId: 'is1dtapjytf21f5vavf2g7q0', count: 5 }],
+          bookmarkedPostIds: [{ postId: 'is1dtapjytf21f5vavf2g7q0' }],
           mentions: [
             { postId: 'is1dtapjytf21f5vavf2g7q0', ...kenta },
             { postId: 'w1epvg2nyemo4x81kuypi1ep', ...haruka },
@@ -141,6 +171,10 @@ describe('makePosts', () => {
         author: harukaSummary,
         repostCount: 12,
         reposted: true,
+        likeCount: 31,
+        liked: true,
+        commentCount: 5,
+        bookmarked: true,
         repostedBy: kentaSummary,
         mentions: [kentaSummary],
         createdAt,
@@ -172,7 +206,13 @@ describe('makePosts', () => {
           updatedAt: createdAt,
         },
       ],
-      postParts: { authors: [kenta], repostCounts: [], repostedPostIds: [], mentions: [] },
+      postParts: {
+        authors: [kenta],
+        repostCounts: [],
+        repostedPostIds: [],
+        ...noEngagement,
+        mentions: [],
+      },
     })
     expect(result.map((post) => post.id)).toStrictEqual(['w1epvg2nyemo4x81kuypi1ep'])
     expect(result.at(0)).not.toHaveProperty('repostedBy')
@@ -197,6 +237,7 @@ describe('makePost', () => {
           authors: [haruka],
           repostCounts: [{ postId: 'is1dtapjytf21f5vavf2g7q0', count: 2 }],
           repostedPostIds: [],
+          ...noEngagement,
           mentions: [],
         },
       }),
@@ -206,6 +247,7 @@ describe('makePost', () => {
       author: harukaSummary,
       repostCount: 2,
       reposted: false,
+      ...zeroEngagement,
       mentions: [],
       createdAt: post.createdAt,
       updatedAt: post.updatedAt,
@@ -216,7 +258,13 @@ describe('makePost', () => {
     expect(
       makePost({
         post,
-        postParts: { authors: [kenta], repostCounts: [], repostedPostIds: [], mentions: [] },
+        postParts: {
+          authors: [kenta],
+          repostCounts: [],
+          repostedPostIds: [],
+          ...noEngagement,
+          mentions: [],
+        },
       }),
     ).toBeUndefined()
   })

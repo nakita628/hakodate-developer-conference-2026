@@ -237,6 +237,95 @@ export const reposts = sqliteTable(
   ],
 )
 
+export const likes = sqliteTable(
+  'likes',
+  {
+    /** いいねしたユーザーの ID */
+    userId: text('userId').notNull(),
+    /** いいねされた投稿の ID */
+    postId: text('postId').notNull(),
+    /** 作成日時 */
+    createdAt: utcDateTime('createdAt').notNull().$defaultFn(utcNow),
+  },
+  (table) => [
+    primaryKey({ name: 'likes_pkey', columns: [table.userId, table.postId] }),
+    index('likes_postId_idx').on(table.postId),
+    foreignKey({ name: 'likes_userId_fkey', columns: [table.userId], foreignColumns: [users.id] })
+      .onDelete('cascade')
+      .onUpdate('cascade'),
+    foreignKey({ name: 'likes_postId_fkey', columns: [table.postId], foreignColumns: [posts.id] })
+      .onDelete('cascade')
+      .onUpdate('cascade'),
+  ],
+)
+
+export const bookmarks = sqliteTable(
+  'bookmarks',
+  {
+    /** ブックマークしたユーザーの ID */
+    userId: text('userId').notNull(),
+    /** ブックマークされた投稿の ID */
+    postId: text('postId').notNull(),
+    /** 作成日時 */
+    createdAt: utcDateTime('createdAt').notNull().$defaultFn(utcNow),
+  },
+  (table) => [
+    primaryKey({ name: 'bookmarks_pkey', columns: [table.userId, table.postId] }),
+    index('bookmarks_userId_createdAt_idx').on(table.userId, table.createdAt),
+    index('bookmarks_postId_idx').on(table.postId),
+    foreignKey({
+      name: 'bookmarks_userId_fkey',
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    })
+      .onDelete('cascade')
+      .onUpdate('cascade'),
+    foreignKey({
+      name: 'bookmarks_postId_fkey',
+      columns: [table.postId],
+      foreignColumns: [posts.id],
+    })
+      .onDelete('cascade')
+      .onUpdate('cascade'),
+  ],
+)
+
+export const comments = sqliteTable(
+  'comments',
+  {
+    /** コメント ID */
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    /** 本文 */
+    text: text('text').notNull(),
+    /** コメントされた投稿の ID */
+    postId: text('postId').notNull(),
+    /** コメントを書いたユーザーの ID */
+    authorId: text('authorId').notNull(),
+    /** 作成日時 */
+    createdAt: utcDateTime('createdAt').notNull().$defaultFn(utcNow),
+  },
+  (table) => [
+    index('comments_postId_createdAt_idx').on(table.postId, table.createdAt),
+    index('comments_authorId_idx').on(table.authorId),
+    foreignKey({
+      name: 'comments_postId_fkey',
+      columns: [table.postId],
+      foreignColumns: [posts.id],
+    })
+      .onDelete('cascade')
+      .onUpdate('cascade'),
+    foreignKey({
+      name: 'comments_authorId_fkey',
+      columns: [table.authorId],
+      foreignColumns: [users.id],
+    })
+      .onDelete('cascade')
+      .onUpdate('cascade'),
+  ],
+)
+
 export const mentions = sqliteTable(
   'mentions',
   {
@@ -275,14 +364,14 @@ export const notifications = sqliteTable(
       .primaryKey()
       .$defaultFn(() => createId()),
     /** 種類 */
-    type: text('type', { enum: ['follow', 'mention'] }).notNull(),
+    type: text('type', { enum: ['follow', 'mention', 'like', 'comment'] }).notNull(),
     /** 既読フラグ */
     read: integer('read', { mode: 'boolean' }).notNull().default(false),
     /** 通知を発生させたユーザーの ID */
     fromId: text('fromId').notNull(),
     /** 通知先ユーザーの ID */
     toId: text('toId').notNull(),
-    /** 通知のもとになった投稿の ID（mention のときだけ。follow では null） */
+    /** 通知のもとになった投稿の ID（mention / like / comment のとき。follow では null） */
     postId: text('postId'),
     /** 作成日時 */
     createdAt: utcDateTime('createdAt').notNull().$defaultFn(utcNow),
@@ -320,11 +409,26 @@ export const notifications = sqliteTable(
 )
 
 export const relations = defineRelations(
-  { users, recoveryCodes, refreshTokens, posts, follows, reposts, mentions, notifications },
+  {
+    users,
+    recoveryCodes,
+    refreshTokens,
+    posts,
+    follows,
+    reposts,
+    likes,
+    bookmarks,
+    comments,
+    mentions,
+    notifications,
+  },
   (r) => ({
     users: {
       posts: r.many.posts(),
       reposts: r.many.reposts(),
+      likes: r.many.likes(),
+      bookmarks: r.many.bookmarks(),
+      comments: r.many.comments(),
       following: r.many.follows({ alias: 'Following' }),
       followers: r.many.follows({ alias: 'Followers' }),
       notificationsFrom: r.many.notifications({ alias: 'NotificationFrom' }),
@@ -342,6 +446,9 @@ export const relations = defineRelations(
     posts: {
       author: r.one.users({ from: r.posts.authorId, to: r.users.id, optional: false }),
       reposts: r.many.reposts(),
+      likes: r.many.likes(),
+      bookmarks: r.many.bookmarks(),
+      comments: r.many.comments(),
       mentions: r.many.mentions(),
       notifications: r.many.notifications(),
     },
@@ -362,6 +469,18 @@ export const relations = defineRelations(
     reposts: {
       user: r.one.users({ from: r.reposts.userId, to: r.users.id, optional: false }),
       post: r.one.posts({ from: r.reposts.postId, to: r.posts.id, optional: false }),
+    },
+    likes: {
+      user: r.one.users({ from: r.likes.userId, to: r.users.id, optional: false }),
+      post: r.one.posts({ from: r.likes.postId, to: r.posts.id, optional: false }),
+    },
+    bookmarks: {
+      user: r.one.users({ from: r.bookmarks.userId, to: r.users.id, optional: false }),
+      post: r.one.posts({ from: r.bookmarks.postId, to: r.posts.id, optional: false }),
+    },
+    comments: {
+      post: r.one.posts({ from: r.comments.postId, to: r.posts.id, optional: false }),
+      author: r.one.users({ from: r.comments.authorId, to: r.users.id, optional: false }),
     },
     mentions: {
       post: r.one.posts({ from: r.mentions.postId, to: r.posts.id, optional: false }),

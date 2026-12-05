@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import toast from 'react-hot-toast'
 import { BiLogOut } from 'react-icons/bi'
-import { FaUser } from 'react-icons/fa'
+import { FaBookmark, FaUser } from 'react-icons/fa'
 import { IoNotifications } from 'react-icons/io5'
 import { MdHomeFilled } from 'react-icons/md'
 import { SiX } from 'react-icons/si'
@@ -11,7 +11,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { useSuspenseAuthMe, usePostAuthLogout, useNotifications } from '@/hooks'
 
 /**
- * ログイン後の画面の左カラム。ホーム・通知・プロフィールへのナビゲーションと、自分のアイコン・名前・
+ * ログイン後の画面の左カラム。ホーム・通知・ブックマーク・プロフィールへのナビゲーションと、自分のアイコン・名前・
  * ログアウトボタンを表示する。狭い画面ではアイコンだけになる。
  *
  * - `useSuspenseAuthMe()` で自分の情報を取る（キー `['auth', '/auth/me']`。`_authenticated` の
@@ -81,6 +81,15 @@ export function Sidebar() {
                 )}
               </span>
               <span className="sr-only text-lg md:not-sr-only">通知</span>
+            </Link>
+          </li>
+          <li className="flex justify-center md:justify-start">
+            <Link
+              to="/bookmarks"
+              className="flex max-w-fit cursor-pointer items-center gap-3 rounded-full py-2 pr-4 pl-2 transition-all duration-300 hover:bg-stone-900"
+            >
+              <FaBookmark aria-hidden="true" className="h-7 w-7" />
+              <span className="sr-only text-lg md:not-sr-only">ブックマーク</span>
             </Link>
           </li>
           <li className="flex justify-center md:justify-start">

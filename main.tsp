@@ -88,6 +88,12 @@ scalar postId extends string;
 @extension("x-brand", "NotificationId")
 scalar notificationId extends string;
 
+/** コメント ID（サーバー発行の cuid2、英数字 24 文字）。 */
+@format("cuid2")
+@extension("x-error-message", "コメント ID の形式が正しくありません")
+@extension("x-brand", "CommentId")
+scalar commentId extends string;
+
 /**
  * ユーザー名。ID であり、人が読める自然キーでもある（`/users/{username}` のパスパラメータ）。
  * userId との取り違えは実バグになるので、形式を制約して brand を付ける。
@@ -201,6 +207,14 @@ scalar bio extends string;
 @extension("x-trim", true)
 @extension("x-refine", mentionLimitRefine)
 scalar postText extends string;
+
+/** コメントの本文（1〜280 文字）。前後の空白は除く。 */
+@minLength(1)
+@maxLength(280)
+@extension("x-minLength-message", "コメントを入力してください")
+@extension("x-maxLength-message", "コメントは 280 文字以内で入力してください")
+@extension("x-trim", true)
+scalar commentText extends string;
 
 /**
  * 投稿に埋め込む軽量なユーザー表現。
@@ -376,6 +390,10 @@ model AuthUser {
   },
   repostCount: 3,
   reposted: false,
+  likeCount: 12,
+  liked: true,
+  commentCount: 2,
+  bookmarked: false,
   mentions: #[],
   createdAt: utcDateTime.fromISO("2024-01-01T00:00:00.000Z"),
   updatedAt: utcDateTime.fromISO("2024-01-01T00:00:00.000Z"),
@@ -398,6 +416,18 @@ model Post {
 
   /** 閲覧者がリポスト済みか */
   reposted: boolean;
+
+  /** いいね数 */
+  likeCount: int32;
+
+  /** 閲覧者がいいね済みか */
+  liked: boolean;
+
+  /** コメント数 */
+  commentCount: int32;
+
+  /** 閲覧者がブックマーク済みか（ブックマークは本人にしか見えないので、数は返さない） */
+  bookmarked: boolean;
 
   /** このフィード項目をリポストしたユーザー（リポスト由来の項目のときだけ。元の投稿では省略） */
   repostedBy?: UserSummary;
@@ -430,6 +460,50 @@ model PostPage {
   nextCursor: cursor | null;
 }
 
+/** 投稿へのコメント（レスポンス表現）。 */
+@example(#{
+  id: "co9a2b3c4d5e6f7g8h9i0j1k",
+  postId: "po9a2b3c4d5e6f7g8h9i0j1k",
+  text: "いいですね！",
+  author: #{
+    id: "bo9a2b3c4d5e6f7g8h9i0j1k",
+    username: "bob",
+    fullName: "Bob",
+    profileImg: "/api/media/avatars/bo9a2b3c4d5e6f7g8h9i0j1k",
+  },
+  createdAt: utcDateTime.fromISO("2024-01-01T00:00:00.000Z"),
+})
+model Comment {
+  /** コメント ID */
+  id: commentId;
+
+  /** コメントされた投稿の ID */
+  postId: postId;
+
+  /** 本文 */
+  text: string;
+
+  /** コメントを書いたユーザー */
+  author: UserSummary;
+
+  /** 作成日時（ISO 8601） */
+  @extension("x-transform", dateTimeTransform)
+  createdAt: utcDateTime;
+}
+
+/** コメント一覧 */
+model CommentList is Array<Comment>;
+
+/** コメント一覧の 1 ページ。 */
+@example(#{ items: #[], nextCursor: null })
+model CommentPage {
+  /** このページのコメント（新しい順） */
+  items: CommentList;
+
+  /** 次のページのカーソル。もうなければ null */
+  nextCursor: cursor | null;
+}
+
 /** 通知の種類。schema.prisma の enum NotificationType と同じ値にそろえる。 */
 union NotificationType {
   /** フォローされた */
@@ -437,9 +511,15 @@ union NotificationType {
 
   /** 投稿でメンションされた */
   mention: "mention",
+
+  /** 投稿にいいねされた */
+  like: "like",
+
+  /** 投稿にコメントされた */
+  comment: "comment",
 }
 
-/** 通知のもとになった投稿の抜粋（メンションされた投稿）。 */
+/** 通知のもとになった投稿の抜粋（メンションされた投稿・いいねやコメントをされた自分の投稿）。 */
 @example(#{ id: "po9a2b3c4d5e6f7g8h9i0j1k", text: "@alice こんにちは！" })
 model NotificationPost {
   /** 投稿 ID */
@@ -466,7 +546,7 @@ model Notification {
   /** 通知 ID */
   id: notificationId;
 
-  /** 種類（follow / mention） */
+  /** 種類（follow / mention / like / comment） */
   type: NotificationType;
 
   /** 既読フラグ */
@@ -475,7 +555,7 @@ model Notification {
   /** 通知を発生させたユーザー */
   from: UserSummary;
 
-  /** 通知のもとになった投稿（mention のときだけ。follow では省略） */
+  /** 通知のもとになった投稿（mention / like / comment のとき。follow では省略） */
   post?: NotificationPost;
 
   /** 作成日時（ISO 8601） */
@@ -666,6 +746,13 @@ model CreatePostRequest {
   /** 添付画像ファイル（PNG / JPEG / WebP / GIF、5MB 以下） */
   @extension("x-refine", imageFileRefine)
   img?: HttpPart<bytes>;
+}
+
+/** コメントの作成。 */
+@example(#{ text: "いいですね！" })
+model CreateCommentRequest {
+  /** 本文。前後の空白は契約側で除去する。 */
+  text: commentText;
 }
 
 /** 業務ルールに反するリクエスト（本文も画像もない投稿など）の RFC 9457 Problem Details。 */
@@ -1405,6 +1492,9 @@ union FeedType {
 
   /** フォロー中のユーザーの投稿（認証必須） */
   following: "following",
+
+  /** 自分がブックマークした投稿（ブックマークした日時の新しい順。認証必須） */
+  bookmarks: "bookmarks",
 }
 
 @route("/posts")
@@ -1412,7 +1502,7 @@ union FeedType {
 namespace Posts {
   /**
    * 投稿一覧。種類ごとにパスを分けず、1 つのエンドポイントでクエリパラメータにより軸を切り替える。
-   *  - feed=all（既定）/ following でタイムラインを切り替える
+   *  - feed=all（既定）/ following / bookmarks でタイムラインを切り替える
    *  - author={username} でそのユーザーの投稿とリポストを返す（feed と同時に指定すると feed は無視する）
    * `x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。
    * cursor を省略すると先頭から返す。rows の既定値は codec 式側にある（rows=20）。
@@ -1526,6 +1616,162 @@ namespace Posts {
         @body body: Post;
       }
     | UnauthorizedProblemResponse
+    | NotFoundProblemResponse
+    | ValidationProblemResponse
+    | InternalServerProblemResponse
+    | ServiceUnavailableProblemResponse;
+
+  /**
+   * 投稿にいいねする（冪等）。いいね済みでも 200。認証必須。
+   * 自分以外の投稿なら、投稿者に通知（type = like）を送る（同じ投稿へのいいねの通知は 1 人につき 1 件）。
+   */
+  @put
+  @route("/{postId}/like")
+  @operationId("createLike")
+  @returnsDoc("いいねした投稿")
+  op like(
+    /** いいねする投稿の ID */
+    @path postId: postId,
+  ):
+    | {
+        @statusCode statusCode: 200;
+        @body body: Post;
+      }
+    | UnauthorizedProblemResponse
+    | NotFoundProblemResponse
+    | ValidationProblemResponse
+    | InternalServerProblemResponse
+    | ServiceUnavailableProblemResponse;
+
+  /** いいねを取り消す（冪等）。いいねしていなくても 200。認証必須。 */
+  @delete
+  @route("/{postId}/like")
+  @operationId("deleteLike")
+  @returnsDoc("いいねを取り消した投稿")
+  op unlike(
+    /** いいねを取り消す投稿の ID */
+    @path postId: postId,
+  ):
+    | {
+        @statusCode statusCode: 200;
+        @body body: Post;
+      }
+    | UnauthorizedProblemResponse
+    | NotFoundProblemResponse
+    | ValidationProblemResponse
+    | InternalServerProblemResponse
+    | ServiceUnavailableProblemResponse;
+
+  /**
+   * 投稿をブックマークする（冪等）。ブックマーク済みでも 200。認証必須。
+   * ブックマークは本人にしか見えず、投稿者に通知も送らない。一覧は `GET /posts?feed=bookmarks`。
+   */
+  @put
+  @route("/{postId}/bookmark")
+  @operationId("createBookmark")
+  @returnsDoc("ブックマークした投稿")
+  op bookmark(
+    /** ブックマークする投稿の ID */
+    @path postId: postId,
+  ):
+    | {
+        @statusCode statusCode: 200;
+        @body body: Post;
+      }
+    | UnauthorizedProblemResponse
+    | NotFoundProblemResponse
+    | ValidationProblemResponse
+    | InternalServerProblemResponse
+    | ServiceUnavailableProblemResponse;
+
+  /** ブックマークを外す（冪等）。ブックマークしていなくても 200。認証必須。 */
+  @delete
+  @route("/{postId}/bookmark")
+  @operationId("deleteBookmark")
+  @returnsDoc("ブックマークを外した投稿")
+  op unbookmark(
+    /** ブックマークを外す投稿の ID */
+    @path postId: postId,
+  ):
+    | {
+        @statusCode statusCode: 200;
+        @body body: Post;
+      }
+    | UnauthorizedProblemResponse
+    | NotFoundProblemResponse
+    | ValidationProblemResponse
+    | InternalServerProblemResponse
+    | ServiceUnavailableProblemResponse;
+
+  /**
+   * 投稿へのコメントの一覧（新しい順、ページング）。認証必須。投稿がなければ 404。
+   * `x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。
+   */
+  @get
+  @route("/{postId}/comments")
+  @operationId("readComments")
+  @extension("x-pagination", true)
+  op comments(
+    /** コメントを一覧する投稿の ID */
+    @path postId: postId,
+
+    /** 前のページの `nextCursor`（省略すると先頭から） */
+    @query cursor?: cursor,
+
+    /** 1 ページの件数（1〜50） */
+    @query rows: rows,
+  ):
+    | CommentPage
+    | UnauthorizedProblemResponse
+    | NotFoundProblemResponse
+    | ValidationProblemResponse
+    | InternalServerProblemResponse
+    | ServiceUnavailableProblemResponse;
+
+  /**
+   * 投稿にコメントする。認証必須。投稿がなければ 404。
+   * 自分以外の投稿なら、投稿者に通知（type = comment）を送る（同じ投稿へのコメントの通知は 1 人につき 1 件）。
+   */
+  @post
+  @route("/{postId}/comments")
+  @operationId("createComment")
+  @returnsDoc("作成したコメント")
+  op comment(
+    /** コメントする投稿の ID */
+    @path postId: postId,
+
+    @body body: CreateCommentRequest,
+  ):
+    | {
+        @statusCode statusCode: 201;
+        @body body: Comment;
+      }
+    | UnauthorizedProblemResponse
+    | NotFoundProblemResponse
+    | ValidationProblemResponse
+    | InternalServerProblemResponse
+    | ServiceUnavailableProblemResponse;
+
+  /**
+   * コメントを削除する。コメントを書いた本人のみ（それ以外は 403）。認証必須。
+   * コメントがない・その投稿へのコメントでなければ 404。
+   */
+  @delete
+  @route("/{postId}/comments/{commentId}")
+  @operationId("deleteComment")
+  @returnsDoc("コメントを削除した（本文なし）")
+  op removeComment(
+    /** コメントされた投稿の ID */
+    @path postId: postId,
+
+    /** 削除するコメントの ID */
+    @path commentId: commentId,
+  ):
+    | {
+        @statusCode statusCode: 204;
+      }
+    | UnauthorizedProblemResponse
+    | ForbiddenProblemResponse
     | NotFoundProblemResponse
     | ValidationProblemResponse
     | InternalServerProblemResponse

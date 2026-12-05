@@ -900,7 +900,7 @@ export const DeleteMeRequestSchema = z
   .openapi('DeleteMeRequest')
 
 export const FeedTypeSchema = z
-  .enum(['all', 'following'])
+  .enum(['all', 'following', 'bookmarks'])
   .openapi({ description: '投稿一覧のフィードの種類。' })
   .openapi('FeedType')
 
@@ -921,6 +921,15 @@ export const PostSchema = z
     author: UserSummarySchema.openapi({ description: '投稿者' }),
     repostCount: z.int32().openapi({ description: 'リポスト数' }),
     reposted: z.boolean().openapi({ description: '閲覧者がリポスト済みか' }),
+    likeCount: z.int32().openapi({ description: 'いいね数' }),
+    liked: z.boolean().openapi({ description: '閲覧者がいいね済みか' }),
+    commentCount: z.int32().openapi({ description: 'コメント数' }),
+    bookmarked: z
+      .boolean()
+      .openapi({
+        description:
+          '閲覧者がブックマーク済みか（ブックマークは本人にしか見えないので、数は返さない）',
+      }),
     repostedBy: UserSummarySchema.exactOptional().openapi({
       description:
         'このフィード項目をリポストしたユーザー（リポスト由来の項目のときだけ。元の投稿では省略）',
@@ -940,7 +949,19 @@ export const PostSchema = z
   })
   .readonly()
   .openapi({
-    required: ['id', 'author', 'repostCount', 'reposted', 'mentions', 'createdAt', 'updatedAt'],
+    required: [
+      'id',
+      'author',
+      'repostCount',
+      'reposted',
+      'likeCount',
+      'liked',
+      'commentCount',
+      'bookmarked',
+      'mentions',
+      'createdAt',
+      'updatedAt',
+    ],
     description: '投稿（レスポンス表現）。',
     example: {
       id: 'po9a2b3c4d5e6f7g8h9i0j1k',
@@ -954,6 +975,10 @@ export const PostSchema = z
       },
       repostCount: 3,
       reposted: false,
+      likeCount: 12,
+      liked: true,
+      commentCount: 2,
+      bookmarked: false,
       mentions: [],
       createdAt: '2024-01-01T00:00:00.000Z',
       updatedAt: '2024-01-01T00:00:00.000Z',
@@ -1010,6 +1035,83 @@ export const ForbiddenProblemSchema = z
   })
   .openapi('ForbiddenProblem')
 
+export const CommentIdSchema = z
+  .cuid2({ error: 'コメント ID の形式が正しくありません' })
+  .brand<'CommentId'>()
+  .openapi({ description: 'コメント ID（サーバー発行の cuid2、英数字 24 文字）。' })
+  .openapi('CommentId')
+
+export const CommentSchema = z
+  .object({
+    id: CommentIdSchema.openapi({ description: 'コメント ID' }),
+    postId: PostIdSchema.openapi({ description: 'コメントされた投稿の ID' }),
+    text: z.string().openapi({ description: '本文' }),
+    author: UserSummarySchema.openapi({ description: 'コメントを書いたユーザー' }),
+    createdAt: z
+      .date()
+      .transform((date) => date.toISOString())
+      .openapi({ description: '作成日時（ISO 8601）' }),
+  })
+  .readonly()
+  .openapi({
+    required: ['id', 'postId', 'text', 'author', 'createdAt'],
+    description: '投稿へのコメント（レスポンス表現）。',
+    example: {
+      id: 'co9a2b3c4d5e6f7g8h9i0j1k',
+      postId: 'po9a2b3c4d5e6f7g8h9i0j1k',
+      text: 'いいですね！',
+      author: {
+        id: 'bo9a2b3c4d5e6f7g8h9i0j1k',
+        username: 'bob',
+        fullName: 'Bob',
+        profileImg: '/api/media/avatars/bo9a2b3c4d5e6f7g8h9i0j1k',
+      },
+      createdAt: '2024-01-01T00:00:00.000Z',
+    },
+  })
+  .openapi('Comment')
+
+export const CommentListSchema = z
+  .array(CommentSchema)
+  .readonly()
+  .openapi({ description: 'コメント一覧' })
+  .openapi('CommentList')
+
+export const CommentPageSchema = z
+  .object({
+    items: CommentListSchema.openapi({ description: 'このページのコメント（新しい順）' }),
+    nextCursor: CursorSchema.nullable().openapi({
+      description: '次のページのカーソル。もうなければ null',
+    }),
+  })
+  .readonly()
+  .openapi({
+    required: ['items', 'nextCursor'],
+    description: 'コメント一覧の 1 ページ。',
+    example: { items: [], nextCursor: null },
+  })
+  .openapi('CommentPage')
+
+export const CommentTextSchema = z
+  .string()
+  .trim()
+  .min(1, { error: 'コメントを入力してください' })
+  .max(280, { error: 'コメントは 280 文字以内で入力してください' })
+  .openapi({ description: 'コメントの本文（1〜280 文字）。前後の空白は除く。' })
+  .openapi('CommentText')
+
+export const CreateCommentRequestSchema = z
+  .object({
+    text: CommentTextSchema.openapi({ description: '本文。前後の空白は契約側で除去する。' }),
+  })
+  .readonly()
+  .openapi({
+    required: ['text'],
+    description: 'コメントの作成。',
+    example: { text: 'いいですね！' },
+  })
+  .openapi('CreateCommentRequest')
+
 export const NotificationIdSchema = z
   .cuid2({ error: '通知 ID の形式が正しくありません' })
   .brand<'NotificationId'>()
@@ -1017,7 +1119,7 @@ export const NotificationIdSchema = z
   .openapi('NotificationId')
 
 export const NotificationTypeSchema = z
-  .enum(['follow', 'mention'])
+  .enum(['follow', 'mention', 'like', 'comment'])
   .openapi({
     description: '通知の種類。schema.prisma の enum NotificationType と同じ値にそろえる。',
   })
@@ -1031,7 +1133,8 @@ export const NotificationPostSchema = z
   .readonly()
   .openapi({
     required: ['id'],
-    description: '通知のもとになった投稿の抜粋（メンションされた投稿）。',
+    description:
+      '通知のもとになった投稿の抜粋（メンションされた投稿・いいねやコメントをされた自分の投稿）。',
     example: { id: 'po9a2b3c4d5e6f7g8h9i0j1k', text: '@alice こんにちは！' },
   })
   .openapi('NotificationPost')
@@ -1039,11 +1142,13 @@ export const NotificationPostSchema = z
 export const NotificationSchema = z
   .object({
     id: NotificationIdSchema.openapi({ description: '通知 ID' }),
-    type: NotificationTypeSchema.openapi({ description: '種類（follow / mention）' }),
+    type: NotificationTypeSchema.openapi({
+      description: '種類（follow / mention / like / comment）',
+    }),
     read: z.boolean().openapi({ description: '既読フラグ' }),
     from: UserSummarySchema.openapi({ description: '通知を発生させたユーザー' }),
     post: NotificationPostSchema.exactOptional().openapi({
-      description: '通知のもとになった投稿（mention のときだけ。follow では省略）',
+      description: '通知のもとになった投稿（mention / like / comment のとき。follow では省略）',
     }),
     createdAt: z
       .date()
@@ -2005,7 +2110,7 @@ export const getPostsRoute = createRoute({
   path: '/posts',
   tags: ['posts'],
   description:
-    '投稿一覧。種類ごとにパスを分けず、1 つのエンドポイントでクエリパラメータにより軸を切り替える。\n- feed=all（既定）/ following でタイムラインを切り替える\n- author={username} でそのユーザーの投稿とリポストを返す（feed と同時に指定すると feed は無視する）\n`x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。\ncursor を省略すると先頭から返す。rows の既定値は codec 式側にある（rows=20）。',
+    '投稿一覧。種類ごとにパスを分けず、1 つのエンドポイントでクエリパラメータにより軸を切り替える。\n- feed=all（既定）/ following / bookmarks でタイムラインを切り替える\n- author={username} でそのユーザーの投稿とリポストを返す（feed と同時に指定すると feed は無視する）\n`x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。\ncursor を省略すると先頭から返す。rows の既定値は codec 式側にある（rows=20）。',
   operationId: 'readPosts',
   request: {
     query: z.object({
@@ -2297,6 +2402,380 @@ export const deletePostsPostIdRepostRoute = createRoute({
     401: {
       description: '401 Unauthorized（`application/problem+json`）',
       content: { 'application/problem+json': { schema: UnauthorizedProblemSchema } },
+    },
+    404: {
+      description: '404 Not Found（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: NotFoundProblemSchema } },
+    },
+    422: {
+      description:
+        '422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す',
+      content: { 'application/problem+json': { schema: ValidationProblemSchema } },
+    },
+    500: {
+      description: '500 Internal Server Error（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: InternalServerProblemSchema } },
+    },
+    503: {
+      description: '503 Service Unavailable（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: ServiceUnavailableProblemSchema } },
+    },
+  },
+} as const)
+
+export const putPostsPostIdLikeRoute = createRoute({
+  method: 'put',
+  path: '/posts/{postId}/like',
+  tags: ['posts'],
+  description:
+    '投稿にいいねする（冪等）。いいね済みでも 200。認証必須。\n自分以外の投稿なら、投稿者に通知（type = like）を送る（同じ投稿へのいいねの通知は 1 人につき 1 件）。',
+  operationId: 'createLike',
+  request: {
+    params: z.object({
+      postId: PostIdSchema.openapi({
+        param: {
+          name: 'postId',
+          in: 'path',
+          required: true,
+          description: 'いいねする投稿の ID',
+          schema: { $ref: '#/components/schemas/postId' },
+        },
+      }),
+    }),
+  },
+  responses: {
+    200: { description: 'いいねした投稿', content: { 'application/json': { schema: PostSchema } } },
+    401: {
+      description: '401 Unauthorized（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: UnauthorizedProblemSchema } },
+    },
+    404: {
+      description: '404 Not Found（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: NotFoundProblemSchema } },
+    },
+    422: {
+      description:
+        '422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す',
+      content: { 'application/problem+json': { schema: ValidationProblemSchema } },
+    },
+    500: {
+      description: '500 Internal Server Error（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: InternalServerProblemSchema } },
+    },
+    503: {
+      description: '503 Service Unavailable（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: ServiceUnavailableProblemSchema } },
+    },
+  },
+} as const)
+
+export const deletePostsPostIdLikeRoute = createRoute({
+  method: 'delete',
+  path: '/posts/{postId}/like',
+  tags: ['posts'],
+  description: 'いいねを取り消す（冪等）。いいねしていなくても 200。認証必須。',
+  operationId: 'deleteLike',
+  request: {
+    params: z.object({
+      postId: PostIdSchema.openapi({
+        param: {
+          name: 'postId',
+          in: 'path',
+          required: true,
+          description: 'いいねを取り消す投稿の ID',
+          schema: { $ref: '#/components/schemas/postId' },
+        },
+      }),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'いいねを取り消した投稿',
+      content: { 'application/json': { schema: PostSchema } },
+    },
+    401: {
+      description: '401 Unauthorized（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: UnauthorizedProblemSchema } },
+    },
+    404: {
+      description: '404 Not Found（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: NotFoundProblemSchema } },
+    },
+    422: {
+      description:
+        '422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す',
+      content: { 'application/problem+json': { schema: ValidationProblemSchema } },
+    },
+    500: {
+      description: '500 Internal Server Error（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: InternalServerProblemSchema } },
+    },
+    503: {
+      description: '503 Service Unavailable（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: ServiceUnavailableProblemSchema } },
+    },
+  },
+} as const)
+
+export const putPostsPostIdBookmarkRoute = createRoute({
+  method: 'put',
+  path: '/posts/{postId}/bookmark',
+  tags: ['posts'],
+  description:
+    '投稿をブックマークする（冪等）。ブックマーク済みでも 200。認証必須。\nブックマークは本人にしか見えず、投稿者に通知も送らない。一覧は `GET /posts?feed=bookmarks`。',
+  operationId: 'createBookmark',
+  request: {
+    params: z.object({
+      postId: PostIdSchema.openapi({
+        param: {
+          name: 'postId',
+          in: 'path',
+          required: true,
+          description: 'ブックマークする投稿の ID',
+          schema: { $ref: '#/components/schemas/postId' },
+        },
+      }),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'ブックマークした投稿',
+      content: { 'application/json': { schema: PostSchema } },
+    },
+    401: {
+      description: '401 Unauthorized（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: UnauthorizedProblemSchema } },
+    },
+    404: {
+      description: '404 Not Found（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: NotFoundProblemSchema } },
+    },
+    422: {
+      description:
+        '422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す',
+      content: { 'application/problem+json': { schema: ValidationProblemSchema } },
+    },
+    500: {
+      description: '500 Internal Server Error（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: InternalServerProblemSchema } },
+    },
+    503: {
+      description: '503 Service Unavailable（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: ServiceUnavailableProblemSchema } },
+    },
+  },
+} as const)
+
+export const deletePostsPostIdBookmarkRoute = createRoute({
+  method: 'delete',
+  path: '/posts/{postId}/bookmark',
+  tags: ['posts'],
+  description: 'ブックマークを外す（冪等）。ブックマークしていなくても 200。認証必須。',
+  operationId: 'deleteBookmark',
+  request: {
+    params: z.object({
+      postId: PostIdSchema.openapi({
+        param: {
+          name: 'postId',
+          in: 'path',
+          required: true,
+          description: 'ブックマークを外す投稿の ID',
+          schema: { $ref: '#/components/schemas/postId' },
+        },
+      }),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'ブックマークを外した投稿',
+      content: { 'application/json': { schema: PostSchema } },
+    },
+    401: {
+      description: '401 Unauthorized（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: UnauthorizedProblemSchema } },
+    },
+    404: {
+      description: '404 Not Found（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: NotFoundProblemSchema } },
+    },
+    422: {
+      description:
+        '422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す',
+      content: { 'application/problem+json': { schema: ValidationProblemSchema } },
+    },
+    500: {
+      description: '500 Internal Server Error（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: InternalServerProblemSchema } },
+    },
+    503: {
+      description: '503 Service Unavailable（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: ServiceUnavailableProblemSchema } },
+    },
+  },
+} as const)
+
+export const getPostsPostIdCommentsRoute = createRoute({
+  method: 'get',
+  path: '/posts/{postId}/comments',
+  tags: ['posts'],
+  description:
+    '投稿へのコメントの一覧（新しい順、ページング）。認証必須。投稿がなければ 404。\n`x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。',
+  operationId: 'readComments',
+  request: {
+    params: z.object({
+      postId: PostIdSchema.openapi({
+        param: {
+          name: 'postId',
+          in: 'path',
+          required: true,
+          description: 'コメントを一覧する投稿の ID',
+          schema: { $ref: '#/components/schemas/postId' },
+        },
+      }),
+    }),
+    query: z.object({
+      cursor: CursorSchema.openapi({
+        param: {
+          name: 'cursor',
+          in: 'query',
+          required: false,
+          description: '前のページの `nextCursor`（省略すると先頭から）',
+          schema: { $ref: '#/components/schemas/cursor' },
+          explode: false,
+        },
+      }).exactOptional(),
+      rows: RowsSchema.openapi({
+        param: {
+          name: 'rows',
+          in: 'query',
+          required: true,
+          description: '1 ページの件数（1〜50）',
+          schema: { $ref: '#/components/schemas/rows' },
+          explode: false,
+        },
+      }),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'The request has succeeded.',
+      content: { 'application/json': { schema: CommentPageSchema } },
+    },
+    401: {
+      description: '401 Unauthorized（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: UnauthorizedProblemSchema } },
+    },
+    404: {
+      description: '404 Not Found（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: NotFoundProblemSchema } },
+    },
+    422: {
+      description:
+        '422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す',
+      content: { 'application/problem+json': { schema: ValidationProblemSchema } },
+    },
+    500: {
+      description: '500 Internal Server Error（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: InternalServerProblemSchema } },
+    },
+    503: {
+      description: '503 Service Unavailable（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: ServiceUnavailableProblemSchema } },
+    },
+  },
+} as const)
+
+export const postPostsPostIdCommentsRoute = createRoute({
+  method: 'post',
+  path: '/posts/{postId}/comments',
+  tags: ['posts'],
+  description:
+    '投稿にコメントする。認証必須。投稿がなければ 404。\n自分以外の投稿なら、投稿者に通知（type = comment）を送る（同じ投稿へのコメントの通知は 1 人につき 1 件）。',
+  operationId: 'createComment',
+  request: {
+    params: z.object({
+      postId: PostIdSchema.openapi({
+        param: {
+          name: 'postId',
+          in: 'path',
+          required: true,
+          description: 'コメントする投稿の ID',
+          schema: { $ref: '#/components/schemas/postId' },
+        },
+      }),
+    }),
+    body: {
+      content: { 'application/json': { schema: CreateCommentRequestSchema } },
+      required: true,
+    },
+  },
+  responses: {
+    201: {
+      description: '作成したコメント',
+      content: { 'application/json': { schema: CommentSchema } },
+    },
+    401: {
+      description: '401 Unauthorized（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: UnauthorizedProblemSchema } },
+    },
+    404: {
+      description: '404 Not Found（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: NotFoundProblemSchema } },
+    },
+    422: {
+      description:
+        '422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す',
+      content: { 'application/problem+json': { schema: ValidationProblemSchema } },
+    },
+    500: {
+      description: '500 Internal Server Error（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: InternalServerProblemSchema } },
+    },
+    503: {
+      description: '503 Service Unavailable（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: ServiceUnavailableProblemSchema } },
+    },
+  },
+} as const)
+
+export const deletePostsPostIdCommentsCommentIdRoute = createRoute({
+  method: 'delete',
+  path: '/posts/{postId}/comments/{commentId}',
+  tags: ['posts'],
+  description:
+    'コメントを削除する。コメントを書いた本人のみ（それ以外は 403）。認証必須。\nコメントがない・その投稿へのコメントでなければ 404。',
+  operationId: 'deleteComment',
+  request: {
+    params: z.object({
+      postId: PostIdSchema.openapi({
+        param: {
+          name: 'postId',
+          in: 'path',
+          required: true,
+          description: 'コメントされた投稿の ID',
+          schema: { $ref: '#/components/schemas/postId' },
+        },
+      }),
+      commentId: CommentIdSchema.openapi({
+        param: {
+          name: 'commentId',
+          in: 'path',
+          required: true,
+          description: '削除するコメントの ID',
+          schema: { $ref: '#/components/schemas/commentId' },
+        },
+      }),
+    }),
+  },
+  responses: {
+    204: { description: 'コメントを削除した（本文なし）' },
+    401: {
+      description: '401 Unauthorized（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: UnauthorizedProblemSchema } },
+    },
+    403: {
+      description: '403 Forbidden（`application/problem+json`）',
+      content: { 'application/problem+json': { schema: ForbiddenProblemSchema } },
     },
     404: {
       description: '404 Not Found（`application/problem+json`）',

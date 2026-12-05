@@ -1,18 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import {
-  differenceInDays,
-  differenceInHours,
-  differenceInMinutes,
-  format,
-  isSameYear,
-} from 'date-fns'
-import { ja } from 'date-fns/locale'
 import type { InferResponseType } from 'hono/client'
 import { useId, useOptimistic, useState, useTransition } from 'react'
 import toast from 'react-hot-toast'
 import { BiRepost } from 'react-icons/bi'
-import { FaTrash } from 'react-icons/fa'
+import {
+  FaBookmark,
+  FaHeart,
+  FaRegBookmark,
+  FaRegComment,
+  FaRegHeart,
+  FaTrash,
+} from 'react-icons/fa'
 
 import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
@@ -22,46 +21,21 @@ import {
   getPostsKey,
   useSuspenseAuthMe,
   useDeletePostsPostId,
+  useDeletePostsPostIdBookmark,
+  useDeletePostsPostIdLike,
   useDeletePostsPostIdRepost,
+  usePutPostsPostIdBookmark,
+  usePutPostsPostIdLike,
   usePutPostsPostIdRepost,
 } from '@/hooks'
 import type { client } from '@/lib'
 
+import { CommentSection } from './CommentSection'
 import { LinkEmbed } from './LinkEmbed'
 import { MENTION_RE } from './MentionSuggestions'
+import { formatPostDate } from './postDate'
 
-/**
- * 投稿日時を「たった今 / 5分 / 3時間 / 1日 / 3月10日 / 2025年3月10日」にする。`now` を受け取る純粋関数。
- *
- * 今の時刻を引数で受け取るので、同じ入力なら常に同じ結果になる。
- * `now` には、一覧を取得した時刻（TanStack Query の `dataUpdatedAt`）を渡す。
- *
- * @param createdAt - ポストの作成日時（ISO 8601）
- * @param now - 基準にする今の時刻
- * @returns 1 分未満は `たった今`、1 時間未満は `5分`、24 時間未満は `3時間`、24〜48 時間前は `1日`、
- *   それより前は今年なら `M月d日`、前の年なら `yyyy年M月d日`
- * @example
- * ```ts
- * const now = new Date('2026-03-14T12:00:00Z')
- * formatPostDate('2026-03-14T11:55:00Z', now) // => '5分'
- * formatPostDate('2026-03-10T12:00:00Z', now) // => '3月10日'
- * formatPostDate('2025-03-10T12:00:00Z', now) // => '2025年3月10日'
- * ```
- */
-function formatPostDate(createdAt: string, now: Date) {
-  const created = new Date(createdAt)
-  const days = differenceInDays(now, created)
-  if (days > 1) {
-    return format(created, isSameYear(created, now) ? 'M月d日' : 'yyyy年M月d日', { locale: ja })
-  }
-  if (days === 1) return '1日'
-  const hours = differenceInHours(now, created)
-  if (hours >= 1) return `${hours}時間`
-  const minutes = differenceInMinutes(now, created)
-  return minutes >= 1 ? `${minutes}分` : 'たった今'
-}
-
-/** `GET /api/posts` が返すポスト 1 件の型（投稿者・リポスト状態を含む） */
+/** `GET /api/posts` が返すポスト 1 件の型（投稿者・リポスト / いいね / ブックマークの状態を含む） */
 type Post = InferResponseType<typeof client.posts.$get, 200>['items'][number]
 
 // URL として扱うのは ASCII の範囲だけ。日本語の文章は URL の直後に空白を挟まず続くことが多いので、
@@ -172,18 +146,20 @@ function renderText(
 
 /**
  * ポスト 1 件を表示する。投稿者のアイコン・名前・投稿日時、本文（URL はリンク化）、リンクカード
- * （本文中の URL 最大 3 件）、添付画像、リポストボタンを並べる。
+ * （本文中の URL 最大 3 件）、添付画像、コメント・リポスト・いいね・ブックマークのボタンを並べる。
  *
  * ユーザーができること:
- * - **リポスト / 取り消し** — 押した瞬間に色と件数を変える楽観的更新（`useOptimistic`）。失敗すると
- *   トランジションの終了とともに表示が元に戻り、エラーをトースト表示する
+ * - **コメント** — 吹き出しボタンでポストの下にコメント欄（{@link CommentSection}）を開閉する。件数はコメント数
+ * - **リポスト / いいね / ブックマーク（と、それぞれの取り消し）** — 押した瞬間に色と件数を変える楽観的更新
+ *   （`useOptimistic`）。失敗するとトランジションの終了とともに表示が元に戻り、エラーをトースト表示する。
+ *   ブックマークは本人にしか見えないので件数は出さない
  * - **削除**（自分のポストのみ）— ゴミ箱ボタンで確認の {@link Modal} を開き、「削除」を押したときだけ
  *   削除する（取り消せない操作なので誤タップを防ぐ）。結果をトースト表示し、削除中はスピナーを出す
  * - アイコン・名前・「〜さんがリポストしました」から各ユーザーのプロフィールへ移動する
  *
  * データ: `useSuspenseAuthMe()`（`['auth', '/auth/me']`。先読み済み）で自分のポストかを判定する。
- * 削除・リポスト・取り消しが成功すると `getPostsKey()`（`['posts']`）を無効化する。同じポストは
- * おすすめ・フォロー中・プロフィールの複数の一覧（`['posts', '/posts', 'infinite', …]`）に出うるので、
+ * 削除・リポスト・いいね・ブックマークとその取り消しが成功すると `getPostsKey()`（`['posts']`）を無効化する。同じポストは
+ * おすすめ・フォロー中・ブックマーク・プロフィールの複数の一覧（`['posts', '/posts', 'infinite', …]`）に出うるので、
  * 先頭の `['posts']` でまとめて取り直して表示を確定させる。
  *
  * ```mermaid
@@ -230,6 +206,10 @@ export function Post({
   const deletePost = useDeletePostsPostId({ mutation })
   const repost = usePutPostsPostIdRepost({ mutation })
   const unrepost = useDeletePostsPostIdRepost({ mutation })
+  const like = usePutPostsPostIdLike({ mutation })
+  const unlike = useDeletePostsPostIdLike({ mutation })
+  const bookmark = usePutPostsPostIdBookmark({ mutation })
+  const unbookmark = useDeletePostsPostIdBookmark({ mutation })
 
   const [optimisticRepost, setOptimisticRepost] = useOptimistic(
     { reposted: post.reposted, repostCount: post.repostCount },
@@ -239,6 +219,17 @@ export function Post({
     }),
   )
   const [isReposting, startRepost] = useTransition()
+  const [optimisticLike, setOptimisticLike] = useOptimistic(
+    { liked: post.liked, likeCount: post.likeCount },
+    (_state, nextLiked: boolean) => ({
+      liked: nextLiked,
+      likeCount: post.likeCount + (nextLiked ? 1 : -1),
+    }),
+  )
+  const [isLiking, startLike] = useTransition()
+  const [optimisticBookmarked, setOptimisticBookmarked] = useOptimistic(post.bookmarked)
+  const [isBookmarking, startBookmark] = useTransition()
+  const [commentsOpen, setCommentsOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const authorNameId = useId()
 
@@ -370,7 +361,29 @@ export function Post({
           )}
         </div>
 
-        <div className="mt-3 flex">
+        <div className="mt-3 flex items-center justify-between">
+          <button
+            type="button"
+            className="group flex cursor-pointer items-center gap-1"
+            onClick={() => {
+              setCommentsOpen((open) => !open)
+            }}
+            aria-label={`コメント（${post.commentCount}件）`}
+            aria-expanded={commentsOpen}
+          >
+            <FaRegComment
+              className={`h-4 w-4 group-hover:text-sky-400 ${
+                commentsOpen ? 'text-sky-400' : 'text-gray-500'
+              }`}
+            />
+            <span
+              className={`text-sm group-hover:text-sky-400 ${
+                commentsOpen ? 'text-sky-400' : 'text-gray-500'
+              }`}
+            >
+              {post.commentCount}
+            </span>
+          </button>
           <button
             type="button"
             className="group flex cursor-pointer items-center gap-1"
@@ -405,7 +418,69 @@ export function Post({
               {optimisticRepost.repostCount}
             </span>
           </button>
+          <button
+            type="button"
+            className="group flex cursor-pointer items-center gap-1"
+            onClick={() => {
+              startLike(async () => {
+                setOptimisticLike(!post.liked)
+                try {
+                  await (post.liked ? unlike : like).mutateAsync({ param: { postId: post.id } })
+                } catch {
+                  toast.error(
+                    post.liked ? 'いいねを取り消せませんでした' : 'いいねできませんでした',
+                  )
+                }
+              })
+            }}
+            disabled={isLiking}
+            aria-label={`いいね（${optimisticLike.likeCount}件）`}
+            aria-pressed={optimisticLike.liked}
+          >
+            {optimisticLike.liked ? (
+              <FaHeart className="h-4 w-4 text-pink-500" />
+            ) : (
+              <FaRegHeart className="h-4 w-4 text-gray-500 group-hover:text-pink-500" />
+            )}
+            <span
+              className={`text-sm group-hover:text-pink-500 ${
+                optimisticLike.liked ? 'text-pink-500' : 'text-gray-500'
+              }`}
+            >
+              {optimisticLike.likeCount}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="group flex cursor-pointer items-center"
+            onClick={() => {
+              startBookmark(async () => {
+                setOptimisticBookmarked(!post.bookmarked)
+                try {
+                  await (post.bookmarked ? unbookmark : bookmark).mutateAsync({
+                    param: { postId: post.id },
+                  })
+                } catch {
+                  toast.error(
+                    post.bookmarked
+                      ? 'ブックマークを外せませんでした'
+                      : 'ブックマークできませんでした',
+                  )
+                }
+              })
+            }}
+            disabled={isBookmarking}
+            aria-label="ブックマーク"
+            aria-pressed={optimisticBookmarked}
+          >
+            {optimisticBookmarked ? (
+              <FaBookmark className="h-4 w-4 text-sky-500" />
+            ) : (
+              <FaRegBookmark className="h-4 w-4 text-gray-500 group-hover:text-sky-500" />
+            )}
+          </button>
         </div>
+        {commentsOpen && <CommentSection postId={post.id} />}
       </div>
     </article>
   )
