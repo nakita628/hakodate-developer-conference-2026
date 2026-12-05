@@ -1,5 +1,6 @@
 export * from './auth'
 export * from './bucket'
+export * from './comments'
 export * from './jwt'
 export * from './notifications'
 export * from './posts'

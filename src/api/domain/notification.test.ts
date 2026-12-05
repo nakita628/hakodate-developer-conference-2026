@@ -76,4 +76,26 @@ describe('makeNotification', () => {
       createdAt: new Date('2026-07-18T03:02:19.660Z'),
     })
   })
+  test('いいね・コメントの通知にも、もとになった自分のポストを post として付ける', () => {
+    const base = {
+      read: false,
+      createdAt: new Date('2026-07-18T10:02:44.318Z'),
+      fromId: 's72htmrv66szyq22gm17f10z',
+      fromUsername: 'k_takahashi7',
+      fromFullName: '高橋 健太',
+      fromProfileImg: null,
+      postId: 'is1dtapjytf21f5vavf2g7q0',
+      postText: 'はじめての登壇、緊張したけど楽しかった！',
+    } as const
+    const post = {
+      id: 'is1dtapjytf21f5vavf2g7q0',
+      text: 'はじめての登壇、緊張したけど楽しかった！',
+    } as const
+    expect(
+      makeNotification({ ...base, id: 'f8wq1zr5c0n3k7t2y6m9p4hd', type: 'like' }),
+    ).toMatchObject({ type: 'like', post })
+    expect(
+      makeNotification({ ...base, id: 'b3ys7lq0v2m8x5r1n6c9k4tj', type: 'comment' }),
+    ).toMatchObject({ type: 'comment', post })
+  })
 })

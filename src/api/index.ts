@@ -7,6 +7,9 @@ import { secureHeaders } from 'hono/secure-headers'
 import {
   deleteAuthDevicesIdRouteHandler,
   deleteNotificationsRouteHandler,
+  deletePostsPostIdBookmarkRouteHandler,
+  deletePostsPostIdCommentsCommentIdRouteHandler,
+  deletePostsPostIdLikeRouteHandler,
   deletePostsPostIdRepostRouteHandler,
   deletePostsPostIdRouteHandler,
   deleteUsersMeRouteHandler,
@@ -16,6 +19,7 @@ import {
   getLinkPreviewRouteHandler,
   getMediaPrefixFilenameRouteHandler,
   getNotificationsRouteHandler,
+  getPostsPostIdCommentsRouteHandler,
   getPostsPostIdRouteHandler,
   getPostsRouteHandler,
   getUsersRouteHandler,
@@ -33,7 +37,10 @@ import {
   postAuthTotpSetupRouteHandler,
   postAuthTotpVerifyRouteHandler,
   postNotificationsReadRouteHandler,
+  postPostsPostIdCommentsRouteHandler,
   postPostsRouteHandler,
+  putPostsPostIdBookmarkRouteHandler,
+  putPostsPostIdLikeRouteHandler,
   putPostsPostIdRepostRouteHandler,
   putUsersUsernameFollowRouteHandler,
 } from '@/api/handlers'
@@ -42,6 +49,9 @@ import { auth, clientInfo, mfa } from '@/api/middleware'
 import {
   deleteAuthDevicesIdRoute,
   deleteNotificationsRoute,
+  deletePostsPostIdBookmarkRoute,
+  deletePostsPostIdCommentsCommentIdRoute,
+  deletePostsPostIdLikeRoute,
   deletePostsPostIdRepostRoute,
   deletePostsPostIdRoute,
   deleteUsersMeRoute,
@@ -51,6 +61,7 @@ import {
   getLinkPreviewRoute,
   getMediaPrefixFilenameRoute,
   getNotificationsRoute,
+  getPostsPostIdCommentsRoute,
   getPostsPostIdRoute,
   getPostsRoute,
   getUsersRoute,
@@ -68,7 +79,10 @@ import {
   postAuthTotpSetupRoute,
   postAuthTotpVerifyRoute,
   postNotificationsReadRoute,
+  postPostsPostIdCommentsRoute,
   postPostsRoute,
+  putPostsPostIdBookmarkRoute,
+  putPostsPostIdLikeRoute,
   putPostsPostIdRepostRoute,
   putUsersUsernameFollowRoute,
 } from '@/api/routes'
@@ -177,6 +191,13 @@ export const api = app
   .openapi(deletePostsPostIdRoute, deletePostsPostIdRouteHandler)
   .openapi(putPostsPostIdRepostRoute, putPostsPostIdRepostRouteHandler)
   .openapi(deletePostsPostIdRepostRoute, deletePostsPostIdRepostRouteHandler)
+  .openapi(putPostsPostIdLikeRoute, putPostsPostIdLikeRouteHandler)
+  .openapi(deletePostsPostIdLikeRoute, deletePostsPostIdLikeRouteHandler)
+  .openapi(putPostsPostIdBookmarkRoute, putPostsPostIdBookmarkRouteHandler)
+  .openapi(deletePostsPostIdBookmarkRoute, deletePostsPostIdBookmarkRouteHandler)
+  .openapi(getPostsPostIdCommentsRoute, getPostsPostIdCommentsRouteHandler)
+  .openapi(postPostsPostIdCommentsRoute, postPostsPostIdCommentsRouteHandler)
+  .openapi(deletePostsPostIdCommentsCommentIdRoute, deletePostsPostIdCommentsCommentIdRouteHandler)
   .openapi(getNotificationsRoute, getNotificationsRouteHandler)
   .openapi(deleteNotificationsRoute, deleteNotificationsRouteHandler)
   .openapi(postNotificationsReadRoute, postNotificationsReadRouteHandler)

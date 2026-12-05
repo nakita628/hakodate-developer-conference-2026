@@ -2468,6 +2468,739 @@ export function useDeletePostsPostIdRepost<TError = DefaultError, TOnMutateResul
   )
 }
 
+export function getPutPostsPostIdLikeMutationKey() {
+  return ['posts', '/posts/:postId/like', 'PUT'] as const
+}
+
+export function getPutPostsPostIdLikeMutationOptions<
+  TError = DefaultError,
+  TOnMutateResult = unknown,
+>(options?: ClientRequestOptions) {
+  return mutationOptions<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<Awaited<ReturnType<(typeof client.posts)[':postId']['like']['$put']>>>
+      >
+    >,
+    TError,
+    InferRequestType<(typeof client.posts)[':postId']['like']['$put']>,
+    TOnMutateResult
+  >({
+    mutationKey: getPutPostsPostIdLikeMutationKey(),
+    async mutationFn(args: InferRequestType<(typeof client.posts)[':postId']['like']['$put']>) {
+      return parseResponse(client.posts[':postId'].like.$put(args, options))
+    },
+  })
+}
+
+export function usePutPostsPostIdLike<TError = DefaultError, TOnMutateResult = unknown>(
+  options?: {
+    mutation?: Omit<
+      UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.posts)[':postId']['like']['$put']>>
+            >
+          >
+        >,
+        TError,
+        InferRequestType<(typeof client.posts)[':postId']['like']['$put']>,
+        TOnMutateResult
+      >,
+      'mutationFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { mutation: mutationOptions, options: clientOptions } = options ?? {}
+  const mutationDefaults = getPutPostsPostIdLikeMutationOptions<TError, TOnMutateResult>(
+    clientOptions,
+  )
+  return useMutation(
+    {
+      ...mutationOptions,
+      ...mutationDefaults,
+      mutationKey: mutationOptions?.mutationKey ?? mutationDefaults.mutationKey,
+    },
+    queryClient,
+  )
+}
+
+export function getDeletePostsPostIdLikeMutationKey() {
+  return ['posts', '/posts/:postId/like', 'DELETE'] as const
+}
+
+export function getDeletePostsPostIdLikeMutationOptions<
+  TError = DefaultError,
+  TOnMutateResult = unknown,
+>(options?: ClientRequestOptions) {
+  return mutationOptions<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.posts)[':postId']['like']['$delete']>>
+        >
+      >
+    >,
+    TError,
+    InferRequestType<(typeof client.posts)[':postId']['like']['$delete']>,
+    TOnMutateResult
+  >({
+    mutationKey: getDeletePostsPostIdLikeMutationKey(),
+    async mutationFn(args: InferRequestType<(typeof client.posts)[':postId']['like']['$delete']>) {
+      return parseResponse(client.posts[':postId'].like.$delete(args, options))
+    },
+  })
+}
+
+export function useDeletePostsPostIdLike<TError = DefaultError, TOnMutateResult = unknown>(
+  options?: {
+    mutation?: Omit<
+      UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.posts)[':postId']['like']['$delete']>>
+            >
+          >
+        >,
+        TError,
+        InferRequestType<(typeof client.posts)[':postId']['like']['$delete']>,
+        TOnMutateResult
+      >,
+      'mutationFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { mutation: mutationOptions, options: clientOptions } = options ?? {}
+  const mutationDefaults = getDeletePostsPostIdLikeMutationOptions<TError, TOnMutateResult>(
+    clientOptions,
+  )
+  return useMutation(
+    {
+      ...mutationOptions,
+      ...mutationDefaults,
+      mutationKey: mutationOptions?.mutationKey ?? mutationDefaults.mutationKey,
+    },
+    queryClient,
+  )
+}
+
+export function getPutPostsPostIdBookmarkMutationKey() {
+  return ['posts', '/posts/:postId/bookmark', 'PUT'] as const
+}
+
+export function getPutPostsPostIdBookmarkMutationOptions<
+  TError = DefaultError,
+  TOnMutateResult = unknown,
+>(options?: ClientRequestOptions) {
+  return mutationOptions<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.posts)[':postId']['bookmark']['$put']>>
+        >
+      >
+    >,
+    TError,
+    InferRequestType<(typeof client.posts)[':postId']['bookmark']['$put']>,
+    TOnMutateResult
+  >({
+    mutationKey: getPutPostsPostIdBookmarkMutationKey(),
+    async mutationFn(args: InferRequestType<(typeof client.posts)[':postId']['bookmark']['$put']>) {
+      return parseResponse(client.posts[':postId'].bookmark.$put(args, options))
+    },
+  })
+}
+
+export function usePutPostsPostIdBookmark<TError = DefaultError, TOnMutateResult = unknown>(
+  options?: {
+    mutation?: Omit<
+      UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.posts)[':postId']['bookmark']['$put']>>
+            >
+          >
+        >,
+        TError,
+        InferRequestType<(typeof client.posts)[':postId']['bookmark']['$put']>,
+        TOnMutateResult
+      >,
+      'mutationFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { mutation: mutationOptions, options: clientOptions } = options ?? {}
+  const mutationDefaults = getPutPostsPostIdBookmarkMutationOptions<TError, TOnMutateResult>(
+    clientOptions,
+  )
+  return useMutation(
+    {
+      ...mutationOptions,
+      ...mutationDefaults,
+      mutationKey: mutationOptions?.mutationKey ?? mutationDefaults.mutationKey,
+    },
+    queryClient,
+  )
+}
+
+export function getDeletePostsPostIdBookmarkMutationKey() {
+  return ['posts', '/posts/:postId/bookmark', 'DELETE'] as const
+}
+
+export function getDeletePostsPostIdBookmarkMutationOptions<
+  TError = DefaultError,
+  TOnMutateResult = unknown,
+>(options?: ClientRequestOptions) {
+  return mutationOptions<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.posts)[':postId']['bookmark']['$delete']>>
+        >
+      >
+    >,
+    TError,
+    InferRequestType<(typeof client.posts)[':postId']['bookmark']['$delete']>,
+    TOnMutateResult
+  >({
+    mutationKey: getDeletePostsPostIdBookmarkMutationKey(),
+    async mutationFn(
+      args: InferRequestType<(typeof client.posts)[':postId']['bookmark']['$delete']>,
+    ) {
+      return parseResponse(client.posts[':postId'].bookmark.$delete(args, options))
+    },
+  })
+}
+
+export function useDeletePostsPostIdBookmark<TError = DefaultError, TOnMutateResult = unknown>(
+  options?: {
+    mutation?: Omit<
+      UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.posts)[':postId']['bookmark']['$delete']>>
+            >
+          >
+        >,
+        TError,
+        InferRequestType<(typeof client.posts)[':postId']['bookmark']['$delete']>,
+        TOnMutateResult
+      >,
+      'mutationFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { mutation: mutationOptions, options: clientOptions } = options ?? {}
+  const mutationDefaults = getDeletePostsPostIdBookmarkMutationOptions<TError, TOnMutateResult>(
+    clientOptions,
+  )
+  return useMutation(
+    {
+      ...mutationOptions,
+      ...mutationDefaults,
+      mutationKey: mutationOptions?.mutationKey ?? mutationDefaults.mutationKey,
+    },
+    queryClient,
+  )
+}
+
+export function getPostsPostIdCommentsQueryKey(
+  args: InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>,
+) {
+  return ['posts', '/posts/:postId/comments', args] as const
+}
+
+export function getPostsPostIdCommentsQueryOptions<
+  TData = Awaited<
+    ReturnType<
+      typeof parseResponse<
+        Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+      >
+    >
+  >,
+  TError = DefaultError,
+>(
+  args: InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>,
+  options?: ClientRequestOptions,
+) {
+  return queryOptions<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+        >
+      >
+    >,
+    TError,
+    TData,
+    ReturnType<typeof getPostsPostIdCommentsQueryKey>
+  >({
+    queryKey: getPostsPostIdCommentsQueryKey(args),
+    queryFn({ signal }) {
+      return parseResponse(
+        client.posts[':postId'].comments.$get(args, {
+          ...options,
+          init: { ...options?.init, signal },
+        }),
+      )
+    },
+  })
+}
+
+export function usePostsPostIdComments<
+  TData = Awaited<
+    ReturnType<
+      typeof parseResponse<
+        Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+      >
+    >
+  >,
+  TError = DefaultError,
+>(
+  args: InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>,
+  options?: {
+    query?: Omit<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getPostsPostIdCommentsQueryKey>
+      >,
+      'queryKey' | 'queryFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useQuery(
+    { ...getPostsPostIdCommentsQueryOptions<TData, TError>(args, clientOptions), ...queryOptions },
+    queryClient,
+  )
+}
+
+export function useSuspensePostsPostIdComments<
+  TData = Awaited<
+    ReturnType<
+      typeof parseResponse<
+        Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+      >
+    >
+  >,
+  TError = DefaultError,
+>(
+  args: InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>,
+  options?: {
+    query?: Omit<
+      UseSuspenseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getPostsPostIdCommentsQueryKey>
+      >,
+      'queryKey' | 'queryFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useSuspenseQuery(
+    { ...getPostsPostIdCommentsQueryOptions<TData, TError>(args, clientOptions), ...queryOptions },
+    queryClient,
+  )
+}
+
+export function getPostsPostIdCommentsInfiniteQueryKey(
+  args: InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>,
+) {
+  return ['posts', '/posts/:postId/comments', 'infinite', args] as const
+}
+
+export function getPostsPostIdCommentsInfiniteQueryOptions<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+        >
+      >
+    >
+  >,
+  TError = DefaultError,
+  TPageParam = unknown,
+>(
+  args: InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>,
+  pagination: {
+    initialPageParam: TPageParam
+    getNextPageParam: (
+      lastPage: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+          >
+        >
+      >,
+      allPages: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+          >
+        >
+      >[],
+      lastPageParam: TPageParam,
+      allPageParams: TPageParam[],
+    ) => TPageParam | undefined | null
+    getRequestArgs: (
+      args: InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>,
+      pageParam: unknown,
+    ) => InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>
+  },
+  options?: ClientRequestOptions,
+) {
+  return infiniteQueryOptions<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+        >
+      >
+    >,
+    TError,
+    TData,
+    ReturnType<typeof getPostsPostIdCommentsInfiniteQueryKey>,
+    TPageParam
+  >({
+    queryKey: getPostsPostIdCommentsInfiniteQueryKey(args),
+    queryFn({
+      pageParam,
+      signal,
+    }: QueryFunctionContext<
+      ReturnType<typeof getPostsPostIdCommentsInfiniteQueryKey>,
+      TPageParam
+    >) {
+      return parseResponse(
+        client.posts[':postId'].comments.$get(pagination.getRequestArgs(args, pageParam), {
+          ...options,
+          init: { ...options?.init, signal },
+        }),
+      )
+    },
+    initialPageParam: pagination.initialPageParam,
+    getNextPageParam: pagination.getNextPageParam,
+  })
+}
+
+export function useInfinitePostsPostIdComments<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+        >
+      >
+    >
+  >,
+  TError = DefaultError,
+  TPageParam = unknown,
+>(
+  args: InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>,
+  pagination: {
+    initialPageParam: TPageParam
+    getNextPageParam: (
+      lastPage: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+          >
+        >
+      >,
+      allPages: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+          >
+        >
+      >[],
+      lastPageParam: TPageParam,
+      allPageParams: TPageParam[],
+    ) => TPageParam | undefined | null
+    getRequestArgs: (
+      args: InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>,
+      pageParam: unknown,
+    ) => InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>
+  },
+  options?: {
+    query?: Omit<
+      UseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getPostsPostIdCommentsInfiniteQueryKey>,
+        TPageParam
+      >,
+      'queryKey' | 'queryFn' | 'initialPageParam' | 'getNextPageParam'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useInfiniteQuery(
+    {
+      ...getPostsPostIdCommentsInfiniteQueryOptions<TData, TError, TPageParam>(
+        args,
+        pagination,
+        clientOptions,
+      ),
+      ...queryOptions,
+    },
+    queryClient,
+  )
+}
+
+export function useSuspenseInfinitePostsPostIdComments<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+        >
+      >
+    >
+  >,
+  TError = DefaultError,
+  TPageParam = unknown,
+>(
+  args: InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>,
+  pagination: {
+    initialPageParam: TPageParam
+    getNextPageParam: (
+      lastPage: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+          >
+        >
+      >,
+      allPages: Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+          >
+        >
+      >[],
+      lastPageParam: TPageParam,
+      allPageParams: TPageParam[],
+    ) => TPageParam | undefined | null
+    getRequestArgs: (
+      args: InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>,
+      pageParam: unknown,
+    ) => InferRequestType<(typeof client.posts)[':postId']['comments']['$get']>
+  },
+  options?: {
+    query?: Omit<
+      UseSuspenseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$get']>>
+            >
+          >
+        >,
+        TError,
+        TData,
+        ReturnType<typeof getPostsPostIdCommentsInfiniteQueryKey>,
+        TPageParam
+      >,
+      'queryKey' | 'queryFn' | 'initialPageParam' | 'getNextPageParam'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { query: queryOptions, options: clientOptions } = options ?? {}
+  return useSuspenseInfiniteQuery(
+    {
+      ...getPostsPostIdCommentsInfiniteQueryOptions<TData, TError, TPageParam>(
+        args,
+        pagination,
+        clientOptions,
+      ),
+      ...queryOptions,
+    },
+    queryClient,
+  )
+}
+
+export function getPostPostsPostIdCommentsMutationKey() {
+  return ['posts', '/posts/:postId/comments', 'POST'] as const
+}
+
+export function getPostPostsPostIdCommentsMutationOptions<
+  TError = DefaultError,
+  TOnMutateResult = unknown,
+>(options?: ClientRequestOptions) {
+  return mutationOptions<
+    Awaited<
+      ReturnType<
+        typeof parseResponse<
+          Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$post']>>
+        >
+      >
+    >,
+    TError,
+    InferRequestType<(typeof client.posts)[':postId']['comments']['$post']>,
+    TOnMutateResult
+  >({
+    mutationKey: getPostPostsPostIdCommentsMutationKey(),
+    async mutationFn(
+      args: InferRequestType<(typeof client.posts)[':postId']['comments']['$post']>,
+    ) {
+      return parseResponse(client.posts[':postId'].comments.$post(args, options))
+    },
+  })
+}
+
+export function usePostPostsPostIdComments<TError = DefaultError, TOnMutateResult = unknown>(
+  options?: {
+    mutation?: Omit<
+      UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof parseResponse<
+              Awaited<ReturnType<(typeof client.posts)[':postId']['comments']['$post']>>
+            >
+          >
+        >,
+        TError,
+        InferRequestType<(typeof client.posts)[':postId']['comments']['$post']>,
+        TOnMutateResult
+      >,
+      'mutationFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { mutation: mutationOptions, options: clientOptions } = options ?? {}
+  const mutationDefaults = getPostPostsPostIdCommentsMutationOptions<TError, TOnMutateResult>(
+    clientOptions,
+  )
+  return useMutation(
+    {
+      ...mutationOptions,
+      ...mutationDefaults,
+      mutationKey: mutationOptions?.mutationKey ?? mutationDefaults.mutationKey,
+    },
+    queryClient,
+  )
+}
+
+export function getDeletePostsPostIdCommentsCommentIdMutationKey() {
+  return ['posts', '/posts/:postId/comments/:commentId', 'DELETE'] as const
+}
+
+export function getDeletePostsPostIdCommentsCommentIdMutationOptions<
+  TError = DefaultError,
+  TOnMutateResult = unknown,
+>(options?: ClientRequestOptions) {
+  return mutationOptions<
+    | Awaited<
+        ReturnType<
+          typeof parseResponse<
+            Awaited<
+              ReturnType<(typeof client.posts)[':postId']['comments'][':commentId']['$delete']>
+            >
+          >
+        >
+      >
+    | undefined,
+    TError,
+    InferRequestType<(typeof client.posts)[':postId']['comments'][':commentId']['$delete']>,
+    TOnMutateResult
+  >({
+    mutationKey: getDeletePostsPostIdCommentsCommentIdMutationKey(),
+    async mutationFn(
+      args: InferRequestType<(typeof client.posts)[':postId']['comments'][':commentId']['$delete']>,
+    ) {
+      return parseResponse(client.posts[':postId'].comments[':commentId'].$delete(args, options))
+    },
+  })
+}
+
+export function useDeletePostsPostIdCommentsCommentId<
+  TError = DefaultError,
+  TOnMutateResult = unknown,
+>(
+  options?: {
+    mutation?: Omit<
+      UseMutationOptions<
+        | Awaited<
+            ReturnType<
+              typeof parseResponse<
+                Awaited<
+                  ReturnType<(typeof client.posts)[':postId']['comments'][':commentId']['$delete']>
+                >
+              >
+            >
+          >
+        | undefined,
+        TError,
+        InferRequestType<(typeof client.posts)[':postId']['comments'][':commentId']['$delete']>,
+        TOnMutateResult
+      >,
+      'mutationFn'
+    >
+    options?: ClientRequestOptions
+  },
+  queryClient?: QueryClient,
+) {
+  const { mutation: mutationOptions, options: clientOptions } = options ?? {}
+  const mutationDefaults = getDeletePostsPostIdCommentsCommentIdMutationOptions<
+    TError,
+    TOnMutateResult
+  >(clientOptions)
+  return useMutation(
+    {
+      ...mutationOptions,
+      ...mutationDefaults,
+      mutationKey: mutationOptions?.mutationKey ?? mutationDefaults.mutationKey,
+    },
+    queryClient,
+  )
+}
+
 export function getNotificationsQueryKey(args: InferRequestType<typeof client.notifications.$get>) {
   return ['notifications', '/notifications', args] as const
 }

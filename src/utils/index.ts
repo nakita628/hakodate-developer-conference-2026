@@ -38,7 +38,7 @@ export const postsPagination = {
   getRequestArgs(
     args: {
       query: {
-        feed?: 'all' | 'following'
+        feed?: 'all' | 'following' | 'bookmarks'
         author?: string
         cursor?: string
         rows?: unknown
@@ -105,6 +105,38 @@ export const followsPagination = {
   /** 元のリクエスト引数の `query` にカーソルを足して、そのページを取るための引数にする */
   getRequestArgs(
     args: { param: { username: string }; query: { cursor?: string; rows?: unknown } },
+    pageParam: unknown,
+  ) {
+    return typeof pageParam === 'string'
+      ? { ...args, query: { ...args.query, cursor: pageParam } }
+      : args
+  },
+} as const
+
+/**
+ * ポストへのコメント一覧の無限スクロール設定（カーソル方式）。一覧のコンポーネントが使い、クエリキー
+ * （`['posts', '/posts/:postId/comments', 'infinite', { param: { postId }, query: {} }]`）を共有する。
+ * 先頭が `'posts'` なので、ポストの書き込み後の `['posts']` の無効化でコメント一覧も取り直される。
+ * ここで足す `cursor` はキーに入らない（ページは 1 つのキャッシュの `pages` に積まれる）。
+ *
+ * 次のページは、前のレスポンスの `nextCursor`（そのページの最後のコメントの位置）から取る。
+ * `nextCursor` が null なら最終ページ。
+ *
+ * @example
+ * ```ts
+ * useSuspenseInfinitePostsPostIdComments({ param: { postId }, query: {} }, commentsPagination)
+ * ```
+ */
+export const commentsPagination = {
+  /** 最初のページはカーソルなし（先頭から） */
+  initialPageParam: null,
+  /** 次のページのカーソルを返す。null ならもう次はない */
+  getNextPageParam(lastPage: { nextCursor: string | null }) {
+    return lastPage.nextCursor
+  },
+  /** 元のリクエスト引数の `query` にカーソルを足して、そのページを取るための引数にする */
+  getRequestArgs(
+    args: { param: { postId: string }; query: { cursor?: string; rows?: unknown } },
     pageParam: unknown,
   ) {
     return typeof pageParam === 'string'

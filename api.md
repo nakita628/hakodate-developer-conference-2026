@@ -2377,7 +2377,7 @@ curl 'http://localhost:8787/api/posts?rows=1' \
 `GET /posts`
 
 投稿一覧。種類ごとにパスを分けず、1 つのエンドポイントでクエリパラメータにより軸を切り替える。
-- feed=all（既定）/ following でタイムラインを切り替える
+- feed=all（既定）/ following / bookmarks でタイムラインを切り替える
 - author={username} でそのユーザーの投稿とリポストを返す（feed と同時に指定すると feed は無視する）
 `x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。
 cursor を省略すると先頭から返す。rows の既定値は codec 式側にある（rows=20）。
@@ -2397,6 +2397,7 @@ cursor を省略すると先頭から返す。rows の既定値は codec 式側�
 |---|---|
 |feed|all|
 |feed|following|
+|feed|bookmarks|
 
 > Example responses
 
@@ -2531,6 +2532,10 @@ img: string
   },
   "repostCount": 3,
   "reposted": false,
+  "likeCount": 12,
+  "liked": true,
+  "commentCount": 2,
+  "bookmarked": false,
   "mentions": [],
   "createdAt": "2024-01-01T00:00:00.000Z",
   "updatedAt": "2024-01-01T00:00:00.000Z"
@@ -2671,6 +2676,10 @@ curl http://localhost:8787/api/posts/string \
   },
   "repostCount": 3,
   "reposted": false,
+  "likeCount": 12,
+  "liked": true,
+  "commentCount": 2,
+  "bookmarked": false,
   "mentions": [],
   "createdAt": "2024-01-01T00:00:00.000Z",
   "updatedAt": "2024-01-01T00:00:00.000Z"
@@ -2919,6 +2928,10 @@ curl http://localhost:8787/api/posts/string/repost \
   },
   "repostCount": 3,
   "reposted": false,
+  "likeCount": 12,
+  "liked": true,
+  "commentCount": 2,
+  "bookmarked": false,
   "mentions": [],
   "createdAt": "2024-01-01T00:00:00.000Z",
   "updatedAt": "2024-01-01T00:00:00.000Z"
@@ -3047,6 +3060,10 @@ curl http://localhost:8787/api/posts/string/repost \
   },
   "repostCount": 3,
   "reposted": false,
+  "likeCount": 12,
+  "liked": true,
+  "commentCount": 2,
+  "bookmarked": false,
   "mentions": [],
   "createdAt": "2024-01-01T00:00:00.000Z",
   "updatedAt": "2024-01-01T00:00:00.000Z"
@@ -3125,6 +3142,915 @@ curl http://localhost:8787/api/posts/string/repost \
 |---|---|---|---|
 |200|OK|リポストを取り消した投稿|[Post](#schemapost)|
 |401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
+|404|Not Found|404 Not Found（`application/problem+json`）|[NotFoundProblem](#schemanotfoundproblem)|
+|422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
+|500|Internal Server Error|500 Internal Server Error（`application/problem+json`）|[InternalServerProblem](#schemainternalserverproblem)|
+|503|Service Unavailable|503 Service Unavailable（`application/problem+json`）|[ServiceUnavailableProblem](#schemaserviceunavailableproblem)|
+
+<aside class="warning">
+To perform this operation, you must be authenticated by means of one of the following methods:
+SessionCookieAuth
+</aside>
+
+## createLike
+
+<a id="opIdcreateLike"></a>
+
+> Code samples
+
+```bash
+curl http://localhost:8787/api/posts/string/like \
+  -X PUT \
+  -H 'Accept: application/json' \
+  -H "Cookie: __Host-access=${API_KEY}"
+```
+
+`PUT /posts/{postId}/like`
+
+投稿にいいねする（冪等）。いいね済みでも 200。認証必須。
+自分以外の投稿なら、投稿者に通知（type = like）を送る（同じ投稿へのいいねの通知は 1 人につき 1 件）。
+
+<h3 id="createlike-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|postId|path|[postId](#schemapostid)|true|いいねする投稿の ID|
+
+> Example responses
+
+> 200 Response
+
+```json
+{
+  "id": "po9a2b3c4d5e6f7g8h9i0j1k",
+  "text": "はじめての投稿です！",
+  "img": "/api/media/posts/po9a2b3c4d5e6f7g8h9i0j1k",
+  "author": {
+    "id": "al9a2b3c4d5e6f7g8h9i0j1k",
+    "username": "alice",
+    "fullName": "Alice",
+    "profileImg": "/api/media/avatars/al9a2b3c4d5e6f7g8h9i0j1k"
+  },
+  "repostCount": 3,
+  "reposted": false,
+  "likeCount": 12,
+  "liked": true,
+  "commentCount": 2,
+  "bookmarked": false,
+  "mentions": [],
+  "createdAt": "2024-01-01T00:00:00.000Z",
+  "updatedAt": "2024-01-01T00:00:00.000Z"
+}
+```
+
+> 401 Response
+
+```json
+{
+  "type": "/problems/unauthorized",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "ログインが必要です",
+  "instance": "/api/auth/me"
+}
+```
+
+> 404 Response
+
+```json
+{
+  "type": "/problems/not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "リソースが見つかりません。",
+  "instance": "/api/posts"
+}
+```
+
+> 422 Response
+
+```json
+{
+  "type": "/problems/validation-failed",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
+  "instance": "/api/auth/signup",
+  "errors": [
+    {
+      "field": "username",
+      "message": "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください"
+    }
+  ]
+}
+```
+
+> 500 Response
+
+```json
+{
+  "type": "/problems/internal-server-error",
+  "title": "Internal Server Error",
+  "status": 500,
+  "detail": "予期しないエラーが発生しました。",
+  "instance": "/api/posts"
+}
+```
+
+> 503 Response
+
+```json
+{
+  "type": "/problems/service-unavailable",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "一時的にサービスを利用できません。時間をおいて再度お試しください。",
+  "instance": "/api/posts"
+}
+```
+
+<h3 id="createlike-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|200|OK|いいねした投稿|[Post](#schemapost)|
+|401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
+|404|Not Found|404 Not Found（`application/problem+json`）|[NotFoundProblem](#schemanotfoundproblem)|
+|422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
+|500|Internal Server Error|500 Internal Server Error（`application/problem+json`）|[InternalServerProblem](#schemainternalserverproblem)|
+|503|Service Unavailable|503 Service Unavailable（`application/problem+json`）|[ServiceUnavailableProblem](#schemaserviceunavailableproblem)|
+
+<aside class="warning">
+To perform this operation, you must be authenticated by means of one of the following methods:
+SessionCookieAuth
+</aside>
+
+## deleteLike
+
+<a id="opIddeleteLike"></a>
+
+> Code samples
+
+```bash
+curl http://localhost:8787/api/posts/string/like \
+  -X DELETE \
+  -H 'Accept: application/json' \
+  -H "Cookie: __Host-access=${API_KEY}"
+```
+
+`DELETE /posts/{postId}/like`
+
+いいねを取り消す（冪等）。いいねしていなくても 200。認証必須。
+
+<h3 id="deletelike-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|postId|path|[postId](#schemapostid)|true|いいねを取り消す投稿の ID|
+
+> Example responses
+
+> 200 Response
+
+```json
+{
+  "id": "po9a2b3c4d5e6f7g8h9i0j1k",
+  "text": "はじめての投稿です！",
+  "img": "/api/media/posts/po9a2b3c4d5e6f7g8h9i0j1k",
+  "author": {
+    "id": "al9a2b3c4d5e6f7g8h9i0j1k",
+    "username": "alice",
+    "fullName": "Alice",
+    "profileImg": "/api/media/avatars/al9a2b3c4d5e6f7g8h9i0j1k"
+  },
+  "repostCount": 3,
+  "reposted": false,
+  "likeCount": 12,
+  "liked": true,
+  "commentCount": 2,
+  "bookmarked": false,
+  "mentions": [],
+  "createdAt": "2024-01-01T00:00:00.000Z",
+  "updatedAt": "2024-01-01T00:00:00.000Z"
+}
+```
+
+> 401 Response
+
+```json
+{
+  "type": "/problems/unauthorized",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "ログインが必要です",
+  "instance": "/api/auth/me"
+}
+```
+
+> 404 Response
+
+```json
+{
+  "type": "/problems/not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "リソースが見つかりません。",
+  "instance": "/api/posts"
+}
+```
+
+> 422 Response
+
+```json
+{
+  "type": "/problems/validation-failed",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
+  "instance": "/api/auth/signup",
+  "errors": [
+    {
+      "field": "username",
+      "message": "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください"
+    }
+  ]
+}
+```
+
+> 500 Response
+
+```json
+{
+  "type": "/problems/internal-server-error",
+  "title": "Internal Server Error",
+  "status": 500,
+  "detail": "予期しないエラーが発生しました。",
+  "instance": "/api/posts"
+}
+```
+
+> 503 Response
+
+```json
+{
+  "type": "/problems/service-unavailable",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "一時的にサービスを利用できません。時間をおいて再度お試しください。",
+  "instance": "/api/posts"
+}
+```
+
+<h3 id="deletelike-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|200|OK|いいねを取り消した投稿|[Post](#schemapost)|
+|401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
+|404|Not Found|404 Not Found（`application/problem+json`）|[NotFoundProblem](#schemanotfoundproblem)|
+|422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
+|500|Internal Server Error|500 Internal Server Error（`application/problem+json`）|[InternalServerProblem](#schemainternalserverproblem)|
+|503|Service Unavailable|503 Service Unavailable（`application/problem+json`）|[ServiceUnavailableProblem](#schemaserviceunavailableproblem)|
+
+<aside class="warning">
+To perform this operation, you must be authenticated by means of one of the following methods:
+SessionCookieAuth
+</aside>
+
+## createBookmark
+
+<a id="opIdcreateBookmark"></a>
+
+> Code samples
+
+```bash
+curl http://localhost:8787/api/posts/string/bookmark \
+  -X PUT \
+  -H 'Accept: application/json' \
+  -H "Cookie: __Host-access=${API_KEY}"
+```
+
+`PUT /posts/{postId}/bookmark`
+
+投稿をブックマークする（冪等）。ブックマーク済みでも 200。認証必須。
+ブックマークは本人にしか見えず、投稿者に通知も送らない。一覧は `GET /posts?feed=bookmarks`。
+
+<h3 id="createbookmark-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|postId|path|[postId](#schemapostid)|true|ブックマークする投稿の ID|
+
+> Example responses
+
+> 200 Response
+
+```json
+{
+  "id": "po9a2b3c4d5e6f7g8h9i0j1k",
+  "text": "はじめての投稿です！",
+  "img": "/api/media/posts/po9a2b3c4d5e6f7g8h9i0j1k",
+  "author": {
+    "id": "al9a2b3c4d5e6f7g8h9i0j1k",
+    "username": "alice",
+    "fullName": "Alice",
+    "profileImg": "/api/media/avatars/al9a2b3c4d5e6f7g8h9i0j1k"
+  },
+  "repostCount": 3,
+  "reposted": false,
+  "likeCount": 12,
+  "liked": true,
+  "commentCount": 2,
+  "bookmarked": false,
+  "mentions": [],
+  "createdAt": "2024-01-01T00:00:00.000Z",
+  "updatedAt": "2024-01-01T00:00:00.000Z"
+}
+```
+
+> 401 Response
+
+```json
+{
+  "type": "/problems/unauthorized",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "ログインが必要です",
+  "instance": "/api/auth/me"
+}
+```
+
+> 404 Response
+
+```json
+{
+  "type": "/problems/not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "リソースが見つかりません。",
+  "instance": "/api/posts"
+}
+```
+
+> 422 Response
+
+```json
+{
+  "type": "/problems/validation-failed",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
+  "instance": "/api/auth/signup",
+  "errors": [
+    {
+      "field": "username",
+      "message": "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください"
+    }
+  ]
+}
+```
+
+> 500 Response
+
+```json
+{
+  "type": "/problems/internal-server-error",
+  "title": "Internal Server Error",
+  "status": 500,
+  "detail": "予期しないエラーが発生しました。",
+  "instance": "/api/posts"
+}
+```
+
+> 503 Response
+
+```json
+{
+  "type": "/problems/service-unavailable",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "一時的にサービスを利用できません。時間をおいて再度お試しください。",
+  "instance": "/api/posts"
+}
+```
+
+<h3 id="createbookmark-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|200|OK|ブックマークした投稿|[Post](#schemapost)|
+|401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
+|404|Not Found|404 Not Found（`application/problem+json`）|[NotFoundProblem](#schemanotfoundproblem)|
+|422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
+|500|Internal Server Error|500 Internal Server Error（`application/problem+json`）|[InternalServerProblem](#schemainternalserverproblem)|
+|503|Service Unavailable|503 Service Unavailable（`application/problem+json`）|[ServiceUnavailableProblem](#schemaserviceunavailableproblem)|
+
+<aside class="warning">
+To perform this operation, you must be authenticated by means of one of the following methods:
+SessionCookieAuth
+</aside>
+
+## deleteBookmark
+
+<a id="opIddeleteBookmark"></a>
+
+> Code samples
+
+```bash
+curl http://localhost:8787/api/posts/string/bookmark \
+  -X DELETE \
+  -H 'Accept: application/json' \
+  -H "Cookie: __Host-access=${API_KEY}"
+```
+
+`DELETE /posts/{postId}/bookmark`
+
+ブックマークを外す（冪等）。ブックマークしていなくても 200。認証必須。
+
+<h3 id="deletebookmark-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|postId|path|[postId](#schemapostid)|true|ブックマークを外す投稿の ID|
+
+> Example responses
+
+> 200 Response
+
+```json
+{
+  "id": "po9a2b3c4d5e6f7g8h9i0j1k",
+  "text": "はじめての投稿です！",
+  "img": "/api/media/posts/po9a2b3c4d5e6f7g8h9i0j1k",
+  "author": {
+    "id": "al9a2b3c4d5e6f7g8h9i0j1k",
+    "username": "alice",
+    "fullName": "Alice",
+    "profileImg": "/api/media/avatars/al9a2b3c4d5e6f7g8h9i0j1k"
+  },
+  "repostCount": 3,
+  "reposted": false,
+  "likeCount": 12,
+  "liked": true,
+  "commentCount": 2,
+  "bookmarked": false,
+  "mentions": [],
+  "createdAt": "2024-01-01T00:00:00.000Z",
+  "updatedAt": "2024-01-01T00:00:00.000Z"
+}
+```
+
+> 401 Response
+
+```json
+{
+  "type": "/problems/unauthorized",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "ログインが必要です",
+  "instance": "/api/auth/me"
+}
+```
+
+> 404 Response
+
+```json
+{
+  "type": "/problems/not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "リソースが見つかりません。",
+  "instance": "/api/posts"
+}
+```
+
+> 422 Response
+
+```json
+{
+  "type": "/problems/validation-failed",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
+  "instance": "/api/auth/signup",
+  "errors": [
+    {
+      "field": "username",
+      "message": "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください"
+    }
+  ]
+}
+```
+
+> 500 Response
+
+```json
+{
+  "type": "/problems/internal-server-error",
+  "title": "Internal Server Error",
+  "status": 500,
+  "detail": "予期しないエラーが発生しました。",
+  "instance": "/api/posts"
+}
+```
+
+> 503 Response
+
+```json
+{
+  "type": "/problems/service-unavailable",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "一時的にサービスを利用できません。時間をおいて再度お試しください。",
+  "instance": "/api/posts"
+}
+```
+
+<h3 id="deletebookmark-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|200|OK|ブックマークを外した投稿|[Post](#schemapost)|
+|401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
+|404|Not Found|404 Not Found（`application/problem+json`）|[NotFoundProblem](#schemanotfoundproblem)|
+|422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
+|500|Internal Server Error|500 Internal Server Error（`application/problem+json`）|[InternalServerProblem](#schemainternalserverproblem)|
+|503|Service Unavailable|503 Service Unavailable（`application/problem+json`）|[ServiceUnavailableProblem](#schemaserviceunavailableproblem)|
+
+<aside class="warning">
+To perform this operation, you must be authenticated by means of one of the following methods:
+SessionCookieAuth
+</aside>
+
+## readComments
+
+<a id="opIdreadComments"></a>
+
+> Code samples
+
+```bash
+curl 'http://localhost:8787/api/posts/string/comments?rows=1' \
+  -H 'Accept: application/json' \
+  -H "Cookie: __Host-access=${API_KEY}"
+```
+
+`GET /posts/{postId}/comments`
+
+投稿へのコメントの一覧（新しい順、ページング）。認証必須。投稿がなければ 404。
+`x-pagination` により hono-takibi が useInfinite 系の hooks を生成する。
+
+<h3 id="readcomments-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|postId|path|[postId](#schemapostid)|true|コメントを一覧する投稿の ID|
+|cursor|query|[cursor](#schemacursor)|false|前のページの `nextCursor`（省略すると先頭から）|
+|rows|query|[rows](#schemarows)|true|1 ページの件数（1〜50）|
+
+> Example responses
+
+> 200 Response
+
+```json
+{
+  "items": [],
+  "nextCursor": null
+}
+```
+
+> 401 Response
+
+```json
+{
+  "type": "/problems/unauthorized",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "ログインが必要です",
+  "instance": "/api/auth/me"
+}
+```
+
+> 404 Response
+
+```json
+{
+  "type": "/problems/not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "リソースが見つかりません。",
+  "instance": "/api/posts"
+}
+```
+
+> 422 Response
+
+```json
+{
+  "type": "/problems/validation-failed",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
+  "instance": "/api/auth/signup",
+  "errors": [
+    {
+      "field": "username",
+      "message": "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください"
+    }
+  ]
+}
+```
+
+> 500 Response
+
+```json
+{
+  "type": "/problems/internal-server-error",
+  "title": "Internal Server Error",
+  "status": 500,
+  "detail": "予期しないエラーが発生しました。",
+  "instance": "/api/posts"
+}
+```
+
+> 503 Response
+
+```json
+{
+  "type": "/problems/service-unavailable",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "一時的にサービスを利用できません。時間をおいて再度お試しください。",
+  "instance": "/api/posts"
+}
+```
+
+<h3 id="readcomments-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|200|OK|The request has succeeded.|[CommentPage](#schemacommentpage)|
+|401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
+|404|Not Found|404 Not Found（`application/problem+json`）|[NotFoundProblem](#schemanotfoundproblem)|
+|422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
+|500|Internal Server Error|500 Internal Server Error（`application/problem+json`）|[InternalServerProblem](#schemainternalserverproblem)|
+|503|Service Unavailable|503 Service Unavailable（`application/problem+json`）|[ServiceUnavailableProblem](#schemaserviceunavailableproblem)|
+
+<aside class="warning">
+To perform this operation, you must be authenticated by means of one of the following methods:
+SessionCookieAuth
+</aside>
+
+## createComment
+
+<a id="opIdcreateComment"></a>
+
+> Code samples
+
+```bash
+curl http://localhost:8787/api/posts/string/comments \
+  -X POST \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H "Cookie: __Host-access=${API_KEY}" \
+  -d '{
+    "text": "いいですね！"
+  }'
+```
+
+`POST /posts/{postId}/comments`
+
+投稿にコメントする。認証必須。投稿がなければ 404。
+自分以外の投稿なら、投稿者に通知（type = comment）を送る（同じ投稿へのコメントの通知は 1 人につき 1 件）。
+
+> Body parameter
+
+```json
+{
+  "text": "いいですね！"
+}
+```
+
+<h3 id="createcomment-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|postId|path|[postId](#schemapostid)|true|コメントする投稿の ID|
+|body|body|[CreateCommentRequest](#schemacreatecommentrequest)|true|none|
+|» text|body|object|true|本文。前後の空白は契約側で除去する。|
+
+> Example responses
+
+> 201 Response
+
+```json
+{
+  "id": "co9a2b3c4d5e6f7g8h9i0j1k",
+  "postId": "po9a2b3c4d5e6f7g8h9i0j1k",
+  "text": "いいですね！",
+  "author": {
+    "id": "bo9a2b3c4d5e6f7g8h9i0j1k",
+    "username": "bob",
+    "fullName": "Bob",
+    "profileImg": "/api/media/avatars/bo9a2b3c4d5e6f7g8h9i0j1k"
+  },
+  "createdAt": "2024-01-01T00:00:00.000Z"
+}
+```
+
+> 401 Response
+
+```json
+{
+  "type": "/problems/unauthorized",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "ログインが必要です",
+  "instance": "/api/auth/me"
+}
+```
+
+> 404 Response
+
+```json
+{
+  "type": "/problems/not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "リソースが見つかりません。",
+  "instance": "/api/posts"
+}
+```
+
+> 422 Response
+
+```json
+{
+  "type": "/problems/validation-failed",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
+  "instance": "/api/auth/signup",
+  "errors": [
+    {
+      "field": "username",
+      "message": "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください"
+    }
+  ]
+}
+```
+
+> 500 Response
+
+```json
+{
+  "type": "/problems/internal-server-error",
+  "title": "Internal Server Error",
+  "status": 500,
+  "detail": "予期しないエラーが発生しました。",
+  "instance": "/api/posts"
+}
+```
+
+> 503 Response
+
+```json
+{
+  "type": "/problems/service-unavailable",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "一時的にサービスを利用できません。時間をおいて再度お試しください。",
+  "instance": "/api/posts"
+}
+```
+
+<h3 id="createcomment-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|201|Created|作成したコメント|[Comment](#schemacomment)|
+|401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
+|404|Not Found|404 Not Found（`application/problem+json`）|[NotFoundProblem](#schemanotfoundproblem)|
+|422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
+|500|Internal Server Error|500 Internal Server Error（`application/problem+json`）|[InternalServerProblem](#schemainternalserverproblem)|
+|503|Service Unavailable|503 Service Unavailable（`application/problem+json`）|[ServiceUnavailableProblem](#schemaserviceunavailableproblem)|
+
+<aside class="warning">
+To perform this operation, you must be authenticated by means of one of the following methods:
+SessionCookieAuth
+</aside>
+
+## deleteComment
+
+<a id="opIddeleteComment"></a>
+
+> Code samples
+
+```bash
+curl http://localhost:8787/api/posts/string/comments/string \
+  -X DELETE \
+  -H 'Accept: application/problem+json' \
+  -H "Cookie: __Host-access=${API_KEY}"
+```
+
+`DELETE /posts/{postId}/comments/{commentId}`
+
+コメントを削除する。コメントを書いた本人のみ（それ以外は 403）。認証必須。
+コメントがない・その投稿へのコメントでなければ 404。
+
+<h3 id="deletecomment-parameters">Parameters</h3>
+
+|Name|In|Type|Required|Description|
+|---|---|---|---|---|
+|postId|path|[postId](#schemapostid)|true|コメントされた投稿の ID|
+|commentId|path|[commentId](#schemacommentid)|true|削除するコメントの ID|
+
+> Example responses
+
+> 401 Response
+
+```json
+{
+  "type": "/problems/unauthorized",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "ログインが必要です",
+  "instance": "/api/auth/me"
+}
+```
+
+> 403 Response
+
+```json
+{
+  "type": "/problems/forbidden",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "このリソースにアクセスする権限がありません。",
+  "instance": "/api/posts"
+}
+```
+
+> 404 Response
+
+```json
+{
+  "type": "/problems/not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "リソースが見つかりません。",
+  "instance": "/api/posts"
+}
+```
+
+> 422 Response
+
+```json
+{
+  "type": "/problems/validation-failed",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "リクエストの検証に失敗しました。該当する項目は `errors` を参照してください。",
+  "instance": "/api/auth/signup",
+  "errors": [
+    {
+      "field": "username",
+      "message": "ユーザー名は 15 文字以内の英数字とアンダースコアで入力してください"
+    }
+  ]
+}
+```
+
+> 500 Response
+
+```json
+{
+  "type": "/problems/internal-server-error",
+  "title": "Internal Server Error",
+  "status": 500,
+  "detail": "予期しないエラーが発生しました。",
+  "instance": "/api/posts"
+}
+```
+
+> 503 Response
+
+```json
+{
+  "type": "/problems/service-unavailable",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "一時的にサービスを利用できません。時間をおいて再度お試しください。",
+  "instance": "/api/posts"
+}
+```
+
+<h3 id="deletecomment-responses">Responses</h3>
+
+|Status|Meaning|Description|Schema|
+|---|---|---|---|
+|204|No Content|コメントを削除した（本文なし）|None|
+|401|Unauthorized|401 Unauthorized（`application/problem+json`）|[UnauthorizedProblem](#schemaunauthorizedproblem)|
+|403|Forbidden|403 Forbidden（`application/problem+json`）|[ForbiddenProblem](#schemaforbiddenproblem)|
 |404|Not Found|404 Not Found（`application/problem+json`）|[NotFoundProblem](#schemanotfoundproblem)|
 |422|Unprocessable Entity|422 Unprocessable Content（`application/problem+json`）。OpenAPIHono の defaultHook が返す|[ValidationProblem](#schemavalidationproblem)|
 |500|Internal Server Error|500 Internal Server Error（`application/problem+json`）|[InternalServerProblem](#schemainternalserverproblem)|
@@ -4726,6 +5652,10 @@ newPassword を取り違える（新しい方で照合する・古い方を保�
   },
   "repostCount": 3,
   "reposted": false,
+  "likeCount": 12,
+  "liked": true,
+  "commentCount": 2,
+  "bookmarked": false,
   "mentions": [],
   "createdAt": "2024-01-01T00:00:00.000Z",
   "updatedAt": "2024-01-01T00:00:00.000Z"
@@ -4744,6 +5674,10 @@ newPassword を取り違える（新しい方で照合する・古い方を保�
 |author|object|true|none|投稿者|
 |repostCount|integer(int32)|true|none|リポスト数|
 |reposted|boolean|true|none|閲覧者がリポスト済みか|
+|likeCount|integer(int32)|true|none|いいね数|
+|liked|boolean|true|none|閲覧者がいいね済みか|
+|commentCount|integer(int32)|true|none|コメント数|
+|bookmarked|boolean|true|none|閲覧者がブックマーク済みか（ブックマークは本人にしか見えないので、数は返さない）|
 |repostedBy|object|false|none|このフィード項目をリポストしたユーザー（リポスト由来の項目のときだけ。元の投稿では省略）|
 |mentions|[UserSummaryList](#schemausersummarylist)|true|none|本文でメンションされたユーザー（`@ユーザー名`。投稿したときに実在したユーザーだけ）。なければ空配列。<br>画面は、本文の `@ユーザー名` のうちここにあるものだけをプロフィールへのリンクにする。|
 |createdAt|string(date-time)|true|none|作成日時（ISO 8601）|
@@ -4770,6 +5704,10 @@ newPassword を取り違える（新しい方で照合する・古い方を保�
     },
     "repostCount": 3,
     "reposted": false,
+    "likeCount": 12,
+    "liked": true,
+    "commentCount": 2,
+    "bookmarked": false,
     "mentions": [],
     "createdAt": "2024-01-01T00:00:00.000Z",
     "updatedAt": "2024-01-01T00:00:00.000Z"
@@ -4853,6 +5791,136 @@ newPassword を取り違える（新しい方で照合する・古い方を保�
 |title|Forbidden|
 |status|403|
 
+<h2 id="tocS_commentId">commentId</h2>
+<!-- backwards compatibility -->
+<a id="schemacommentid"></a>
+<a id="schema_commentId"></a>
+<a id="tocScommentid"></a>
+<a id="tocscommentid"></a>
+
+```json
+"string"
+```
+
+コメント ID（サーバー発行の cuid2、英数字 24 文字）。
+
+<h2 id="tocS_Comment">Comment</h2>
+<!-- backwards compatibility -->
+<a id="schemacomment"></a>
+<a id="schema_Comment"></a>
+<a id="tocScomment"></a>
+<a id="tocscomment"></a>
+
+```json
+{
+  "id": "co9a2b3c4d5e6f7g8h9i0j1k",
+  "postId": "po9a2b3c4d5e6f7g8h9i0j1k",
+  "text": "いいですね！",
+  "author": {
+    "id": "bo9a2b3c4d5e6f7g8h9i0j1k",
+    "username": "bob",
+    "fullName": "Bob",
+    "profileImg": "/api/media/avatars/bo9a2b3c4d5e6f7g8h9i0j1k"
+  },
+  "createdAt": "2024-01-01T00:00:00.000Z"
+}
+```
+
+投稿へのコメント（レスポンス表現）。
+
+### Properties
+
+|Name|Type|Required|Restrictions|Description|
+|---|---|---|---|---|
+|id|object|true|none|コメント ID|
+|postId|object|true|none|コメントされた投稿の ID|
+|text|string|true|none|本文|
+|author|object|true|none|コメントを書いたユーザー|
+|createdAt|string(date-time)|true|none|作成日時（ISO 8601）|
+
+<h2 id="tocS_CommentList">CommentList</h2>
+<!-- backwards compatibility -->
+<a id="schemacommentlist"></a>
+<a id="schema_CommentList"></a>
+<a id="tocScommentlist"></a>
+<a id="tocscommentlist"></a>
+
+```json
+[
+  {
+    "id": "co9a2b3c4d5e6f7g8h9i0j1k",
+    "postId": "po9a2b3c4d5e6f7g8h9i0j1k",
+    "text": "いいですね！",
+    "author": {
+      "id": "bo9a2b3c4d5e6f7g8h9i0j1k",
+      "username": "bob",
+      "fullName": "Bob",
+      "profileImg": "/api/media/avatars/bo9a2b3c4d5e6f7g8h9i0j1k"
+    },
+    "createdAt": "2024-01-01T00:00:00.000Z"
+  }
+]
+```
+
+コメント一覧
+
+<h2 id="tocS_CommentPage">CommentPage</h2>
+<!-- backwards compatibility -->
+<a id="schemacommentpage"></a>
+<a id="schema_CommentPage"></a>
+<a id="tocScommentpage"></a>
+<a id="tocscommentpage"></a>
+
+```json
+{
+  "items": [],
+  "nextCursor": null
+}
+```
+
+コメント一覧の 1 ページ。
+
+### Properties
+
+|Name|Type|Required|Restrictions|Description|
+|---|---|---|---|---|
+|items|[CommentList](#schemacommentlist)|true|none|このページのコメント（新しい順）|
+|nextCursor|string \| null|true|none|次のページのカーソル。もうなければ null|
+
+<h2 id="tocS_commentText">commentText</h2>
+<!-- backwards compatibility -->
+<a id="schemacommenttext"></a>
+<a id="schema_commentText"></a>
+<a id="tocScommenttext"></a>
+<a id="tocscommenttext"></a>
+
+```json
+"string"
+```
+
+コメントの本文（1〜280 文字）。前後の空白は除く。
+
+<h2 id="tocS_CreateCommentRequest">CreateCommentRequest</h2>
+<!-- backwards compatibility -->
+<a id="schemacreatecommentrequest"></a>
+<a id="schema_CreateCommentRequest"></a>
+<a id="tocScreatecommentrequest"></a>
+<a id="tocscreatecommentrequest"></a>
+
+```json
+{
+  "text": "いいですね！"
+}
+```
+
+コメントの作成。
+
+### Properties
+
+|Name|Type|Required|Restrictions|Description|
+|---|---|---|---|---|
+|text|object|true|none|本文。前後の空白は契約側で除去する。|
+
 <h2 id="tocS_notificationId">notificationId</h2>
 <!-- backwards compatibility -->
 <a id="schemanotificationid"></a>
@@ -4893,7 +5961,7 @@ newPassword を取り違える（新しい方で照合する・古い方を保�
 }
 ```
 
-通知のもとになった投稿の抜粋（メンションされた投稿）。
+通知のもとになった投稿の抜粋（メンションされた投稿・いいねやコメントをされた自分の投稿）。
 
 ### Properties
 
@@ -4931,10 +5999,10 @@ newPassword を取り違える（新しい方で照合する・古い方を保�
 |Name|Type|Required|Restrictions|Description|
 |---|---|---|---|---|
 |id|object|true|none|通知 ID|
-|type|object|true|none|種類（follow / mention）|
+|type|object|true|none|種類（follow / mention / like / comment）|
 |read|boolean|true|none|既読フラグ|
 |from|object|true|none|通知を発生させたユーザー|
-|post|object|false|none|通知のもとになった投稿（mention のときだけ。follow では省略）|
+|post|object|false|none|通知のもとになった投稿（mention / like / comment のとき。follow では省略）|
 |createdAt|string(date-time)|true|none|作成日時（ISO 8601）|
 
 <h2 id="tocS_NotificationList">NotificationList</h2>

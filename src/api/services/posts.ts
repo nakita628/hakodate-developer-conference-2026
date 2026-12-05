@@ -5,7 +5,17 @@ import * as z from 'zod'
 
 import { DatabaseError, ForeignKeyConstraintError } from '@/api/errors'
 import { db } from '@/api/infra'
-import { follows, mentions, notifications, posts, reposts, users } from '@/db'
+import {
+  bookmarks,
+  comments,
+  follows,
+  likes,
+  mentions,
+  notifications,
+  posts,
+  reposts,
+  users,
+} from '@/db'
 
 const ReadPostsInput = z
   .object({
@@ -441,6 +451,105 @@ export function readFollowingPosts(input: z.infer<typeof ReadFollowingPostsInput
   })
 }
 
+const ReadBookmarkedPostsInput = z
+  .object({
+    viewerId: z.string().meta({
+      description: '閲覧者のユーザー ID。この人がブックマークした投稿を読む。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    limit: z.number().brand<'Rows'>().meta({ description: '読み込む最大行数。', example: 20 }),
+    cursor: z
+      .object({ sortAt: z.string(), id: z.string() })
+      .readonly()
+      .optional()
+      .meta({
+        description:
+          'この位置（前のページの最後の行の並び順の日時と ID）より古い行から読む。省略すると先頭から。',
+        example: { sortAt: '2026-01-15T09:30:00.000+00:00', id: 'k9x2m4p7q1r8s3t6u0v5w2y8' },
+      }),
+  })
+  .readonly()
+  .meta({
+    description: 'ブックマークした投稿を読み込む入力',
+    example: { viewerId: 'tz4a98xxat96iws9zmbrgj3a', limit: 20 },
+  })
+
+/**
+ * 閲覧者がブックマークした投稿を、ブックマークした日時の新しい順に読む（1 ページ分）。
+ *
+ * 並び順のキー（feedSortAt）は bookmarks.createdAt。ほかのフィードと同じ形で makePosts に渡せるよう、
+ * repostedById を常に null で付ける。インデックス `(userId, createdAt)` で絞り込みと並べ替えをまかなう。
+ *
+ * ```mermaid
+ * erDiagram
+ *   posts ||--o{ bookmarks : "postId で INNER JOIN"
+ *   bookmarks {
+ *     string userId PK, FK "ブックマークしたユーザー（users.id）"
+ *     string postId PK, FK "ブックマークされた投稿（posts.id）"
+ *     datetime createdAt "ブックマークした日時（並び順のキー）"
+ *   }
+ *   posts {
+ *     string id PK "投稿 ID"
+ *     string text "本文（なければ null）"
+ *     string img "画像キー（なければ null）"
+ *     string authorId FK "投稿者（users.id）"
+ *     datetime createdAt "作成日時"
+ *     datetime updatedAt "更新日時"
+ *   }
+ * ```
+ *
+ * 発行される SQL（列に別名は付かない。drizzle が select の順に repostedById / feedSortAt へ詰め替える）:
+ *
+ * ```sql
+ * SELECT posts.id, posts.text, posts.img, posts.authorId, posts.createdAt, posts.updatedAt, NULL,
+ *   bookmarks.createdAt
+ * FROM bookmarks
+ * INNER JOIN posts ON posts.id = bookmarks.postId
+ * WHERE bookmarks.userId = ?
+ *   AND (bookmarks.createdAt, posts.id) < (?, ?) -- cursor があるときだけ
+ * ORDER BY bookmarks.createdAt DESC, posts.id DESC
+ * LIMIT ?
+ * ```
+ *
+ * @param input.viewerId - 閲覧者のユーザー ID（ログイン中のユーザー）
+ * @param input.limit - 1 ページの最大件数
+ * @param input.cursor - この位置（前のページの最後の行の並び順の日時と ID）より古い行から読む。省略すると先頭から
+ * @returns posts の行（id / text / img / authorId / createdAt / updatedAt）に、repostedById（常に null）と
+ *   feedSortAt（ブックマークした日時。DB に保存されている文字列そのまま）を足した配列を返す Effect
+ * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
+ */
+export function readBookmarkedPosts(input: z.infer<typeof ReadBookmarkedPostsInput>) {
+  const { viewerId, limit, cursor } = input
+  return Effect.tryPromise({
+    try: () =>
+      db
+        .select({
+          id: posts.id,
+          text: posts.text,
+          img: posts.img,
+          authorId: posts.authorId,
+          createdAt: posts.createdAt,
+          updatedAt: posts.updatedAt,
+          repostedById: sql<string | null>`null`,
+          feedSortAt: sql<string>`${bookmarks.createdAt}`,
+        })
+        .from(bookmarks)
+        .innerJoin(posts, eq(posts.id, bookmarks.postId))
+        .where(
+          and(
+            eq(bookmarks.userId, viewerId),
+            cursor !== undefined
+              ? sql`(${bookmarks.createdAt}, ${posts.id}) < (${cursor.sortAt}, ${cursor.id})`
+              : undefined,
+          ),
+        )
+        .orderBy(desc(bookmarks.createdAt), desc(posts.id))
+        .limit(limit)
+        .all(),
+    catch: (cause) => new DatabaseError({ cause }),
+  })
+}
+
 const ReadPostInput = z
   .object({
     postId: z
@@ -506,7 +615,7 @@ const ReadPostPartsInput = z
       .readonly()
       .meta({ description: '解決するユーザー ID の一覧。', example: ['tz4a98xxat96iws9zmbrgj3a'] }),
     viewerId: z.string().meta({
-      description: '閲覧者のユーザー ID。リポスト済みかの判定に使う。',
+      description: '閲覧者のユーザー ID。リポスト・いいね・ブックマーク済みかの判定に使う。',
       example: 'tz4a98xxat96iws9zmbrgj3a',
     }),
   })
@@ -521,15 +630,18 @@ const ReadPostPartsInput = z
   })
 
 /**
- * 投稿の表示に要る付随データ（投稿者、リポスト数、閲覧者がリポスト済みか、メンションされたユーザー）をまとめて読む。
+ * 投稿の表示に要る付随データ（投稿者、リポスト数、閲覧者がリポスト済みか、メンションされたユーザー、
+ * いいね数、閲覧者がいいね済みか、コメント数、閲覧者がブックマーク済みか）をまとめて読む。
  *
- * 互いに独立した 4 つの SELECT を db.batch で 1 往復にまとめる（Workers のサブリクエスト数の節約にもなる）。
+ * 互いに独立した 8 つの SELECT を db.batch で 1 往復にまとめる（Workers のサブリクエスト数の節約にもなる）。
  * 結果の突き合わせは makePosts が行う。postIds / authorIds は空でないこと（空なら呼び出し側で打ち切る）。
  *
  * ```mermaid
  * erDiagram
  *   users ||--o{ reposts : "3. userId = 閲覧者 で絞り込み"
  *   users ||--o{ mentions : "4. userId で INNER JOIN（メンションされたユーザー）"
+ *   users ||--o{ likes : "6. userId = 閲覧者 で絞り込み"
+ *   users ||--o{ bookmarks : "8. userId = 閲覧者 で絞り込み"
  *   users {
  *     string id PK "ユーザー ID"
  *     string username "ユーザー名（登録したときの表記）"
@@ -547,9 +659,21 @@ const ReadPostPartsInput = z
  *     string userId PK, FK "メンションされたユーザー（users.id）"
  *     datetime createdAt "作成日時"
  *   }
+ *   likes {
+ *     string userId PK, FK "いいねしたユーザー（users.id）"
+ *     string postId PK, FK "いいねされた投稿（posts.id）"
+ *   }
+ *   comments {
+ *     string id PK "コメント ID"
+ *     string postId FK "コメントされた投稿（posts.id）"
+ *   }
+ *   bookmarks {
+ *     string userId PK, FK "ブックマークしたユーザー（users.id）"
+ *     string postId PK, FK "ブックマークされた投稿（posts.id）"
+ *   }
  * ```
  *
- * 取得の形（db.batch が 4 つの読み込みを 1 往復にまとめる）:
+ * 取得の形（db.batch が 8 つの読み込みを 1 往復にまとめる）:
  *
  * ```mermaid
  * flowchart LR
@@ -558,9 +682,13 @@ const ReadPostPartsInput = z
  *   B --> Q2[reposts COUNT GROUP BY postId]
  *   B --> Q3[reposts WHERE userId = 閲覧者]
  *   B --> Q4[mentions INNER JOIN users WHERE postId IN postIds]
+ *   B --> Q5[likes COUNT GROUP BY postId]
+ *   B --> Q6[likes WHERE userId = 閲覧者]
+ *   B --> Q7[comments COUNT GROUP BY postId]
+ *   B --> Q8[bookmarks WHERE userId = 閲覧者]
  * ```
  *
- * 発行される SQL（db.batch が 1 トランザクション内で配列順に 4 文を実行する。COUNT(*) に別名は付かず、
+ * 発行される SQL（db.batch が 1 トランザクション内で配列順に 8 文を実行する。COUNT(*) に別名は付かず、
  * drizzle が count に詰め替える）:
  *
  * ```sql
@@ -576,22 +704,40 @@ const ReadPostPartsInput = z
  * INNER JOIN users ON users.id = mentions.userId
  * WHERE mentions.postId IN (?, ...)
  * ORDER BY users.usernameKey;
+ * -- 5. likeCounts
+ * SELECT postId, COUNT(*) FROM likes WHERE postId IN (?, ...) GROUP BY postId;
+ * -- 6. likedPostIds
+ * SELECT postId FROM likes WHERE (postId IN (?, ...) AND userId = ?);
+ * -- 7. commentCounts
+ * SELECT postId, COUNT(*) FROM comments WHERE postId IN (?, ...) GROUP BY postId;
+ * -- 8. bookmarkedPostIds
+ * SELECT postId FROM bookmarks WHERE (postId IN (?, ...) AND userId = ?);
  * ```
  *
  * @param input.postIds - 対象の投稿 ID
  * @param input.authorIds - 解決するユーザー ID（投稿者 authorId と、リポストした人 repostedById の和集合）
- * @param input.viewerId - 閲覧者のユーザー ID（リポスト済みかの判定に使う）
- * @returns `{ authors, repostCounts, repostedPostIds, mentions }` を返す Effect。authors は users の行
- *   （id / username / fullName / profileImg）、repostCounts は `{ postId, count }`（0 件の投稿は出ない）、
- *   repostedPostIds は閲覧者がリポスト済みの `{ postId }`、mentions は投稿ごとのメンションされたユーザー
- *   （postId / id / username / fullName / profileImg。ユーザー名の順）
+ * @param input.viewerId - 閲覧者のユーザー ID（リポスト・いいね・ブックマーク済みかの判定に使う）
+ * @returns `{ authors, repostCounts, repostedPostIds, likeCounts, likedPostIds, commentCounts, bookmarkedPostIds,
+ *   mentions }` を返す Effect。authors は users の行（id / username / fullName / profileImg）、
+ *   repostCounts / likeCounts / commentCounts は `{ postId, count }`（0 件の投稿は出ない）、
+ *   repostedPostIds / likedPostIds / bookmarkedPostIds は閲覧者がリポスト / いいね / ブックマーク済みの `{ postId }`、
+ *   mentions は投稿ごとのメンションされたユーザー（postId / id / username / fullName / profileImg。ユーザー名の順）
  * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
  */
 export function readPostParts(input: z.infer<typeof ReadPostPartsInput>) {
   const { postIds, authorIds, viewerId } = input
   return Effect.tryPromise({
     try: async () => {
-      const [authors, repostCounts, repostedPostIds, postMentions] = await db.batch([
+      const [
+        authors,
+        repostCounts,
+        repostedPostIds,
+        postMentions,
+        likeCounts,
+        likedPostIds,
+        commentCounts,
+        bookmarkedPostIds,
+      ] = await db.batch([
         db
           .select({
             id: users.id,
@@ -622,8 +768,35 @@ export function readPostParts(input: z.infer<typeof ReadPostPartsInput>) {
           .innerJoin(users, eq(users.id, mentions.userId))
           .where(inArray(mentions.postId, postIds))
           .orderBy(users.usernameKey),
+        db
+          .select({ postId: likes.postId, count: count() })
+          .from(likes)
+          .where(inArray(likes.postId, postIds))
+          .groupBy(likes.postId),
+        db
+          .select({ postId: likes.postId })
+          .from(likes)
+          .where(and(inArray(likes.postId, postIds), eq(likes.userId, viewerId))),
+        db
+          .select({ postId: comments.postId, count: count() })
+          .from(comments)
+          .where(inArray(comments.postId, postIds))
+          .groupBy(comments.postId),
+        db
+          .select({ postId: bookmarks.postId })
+          .from(bookmarks)
+          .where(and(inArray(bookmarks.postId, postIds), eq(bookmarks.userId, viewerId))),
       ])
-      return { authors, repostCounts, repostedPostIds, mentions: postMentions } as const
+      return {
+        authors,
+        repostCounts,
+        repostedPostIds,
+        likeCounts,
+        likedPostIds,
+        commentCounts,
+        bookmarkedPostIds,
+        mentions: postMentions,
+      } as const
     },
     catch: (cause) => new DatabaseError({ cause }),
   })
@@ -938,13 +1111,16 @@ const DeletePostInput = z
  * 投稿を ID で 1 件削除する。対象がなくてもエラーにしない。
  *
  * 本人かどうかの確認と R2 の画像の掃除は usecase の責務（先に readPostMeta で authorId と img を読んでおく）。
- * この投稿へのリポスト・メンション・メンションの通知は ON DELETE CASCADE で一緒に消える。
+ * この投稿へのリポスト・いいね・ブックマーク・コメント・メンション・投稿についての通知は ON DELETE CASCADE で一緒に消える。
  *
  * ```mermaid
  * erDiagram
  *   posts ||--o{ reposts : "ON DELETE CASCADE"
  *   posts ||--o{ mentions : "ON DELETE CASCADE"
- *   posts ||--o{ notifications : "ON DELETE CASCADE（メンションの通知）"
+ *   posts ||--o{ likes : "ON DELETE CASCADE"
+ *   posts ||--o{ bookmarks : "ON DELETE CASCADE"
+ *   posts ||--o{ comments : "ON DELETE CASCADE"
+ *   posts ||--o{ notifications : "ON DELETE CASCADE（メンション・いいね・コメントの通知）"
  *   posts {
  *     string id PK "投稿 ID"
  *     string text "本文（なければ null）"
@@ -1077,6 +1253,257 @@ export function deleteRepost(input: z.infer<typeof DeleteRepostInput>) {
   return Effect.tryPromise({
     try: () =>
       db.delete(reposts).where(and(eq(reposts.userId, userId), eq(reposts.postId, postId))),
+    catch: (cause) => new DatabaseError({ cause }),
+  })
+}
+
+const CreateLikeInput = z
+  .object({
+    userId: z
+      .string()
+      .meta({ description: 'いいねするユーザーの ID。', example: 'tz4a98xxat96iws9zmbrgj3a' }),
+    postId: z
+      .string()
+      .meta({ description: 'いいねする投稿の ID。', example: 'k9x2m4p7q1r8s3t6u0v5w2y8' }),
+    authorId: z.string().meta({
+      description: '投稿者のユーザー ID。通知の宛先になる。',
+      example: 'xgse0sntpq34tdmc1qlu18dn',
+    }),
+  })
+  .readonly()
+  .meta({
+    description: 'いいねを作成する入力',
+    example: {
+      userId: 'tz4a98xxat96iws9zmbrgj3a',
+      postId: 'k9x2m4p7q1r8s3t6u0v5w2y8',
+      authorId: 'xgse0sntpq34tdmc1qlu18dn',
+    },
+  })
+
+/**
+ * いいねを 1 件追加し、投稿者に通知（type = like）を送る。複合 PK (userId, postId) と ON CONFLICT DO NOTHING で
+ * 冪等になる（すでにいいね済みでもエラーにしない）。
+ *
+ * likes と notifications への 2 つの INSERT を db.batch で 1 往復・1 トランザクションにまとめる。
+ * 自分の投稿へのいいねでは通知を作らない（発行するのは likes への 1 文だけ）。
+ * 通知は一意制約 `(fromId, toId, type, postId)` と ON CONFLICT DO NOTHING で、同じ投稿への同じ人のいいねにつき 1 件
+ * （いいね → 取り消し → いいねを繰り返しても増えない）。
+ *
+ * ```mermaid
+ * erDiagram
+ *   posts ||--o{ likes : "postId"
+ *   posts ||--o{ notifications : "postId（いいねされた投稿）"
+ *   likes {
+ *     string userId PK, FK "いいねしたユーザー（users.id）"
+ *     string postId PK, FK "いいねされた投稿（posts.id）"
+ *     datetime createdAt "作成日時"
+ *   }
+ *   notifications {
+ *     string id PK "通知 ID"
+ *     string type "種類（like）"
+ *     boolean read "既読フラグ"
+ *     string fromId FK "いいねしたユーザー（users.id）"
+ *     string toId FK "投稿者（users.id）"
+ *     string postId FK "いいねされた投稿（posts.id）"
+ *     datetime createdAt "作成日時"
+ *   }
+ * ```
+ *
+ * 発行される SQL（db.batch が 1 トランザクション内で配列順に実行する。id は JS 側の $defaultFn(cuid2)、
+ * read は既定値の false（0）、createdAt は JS 側の現在時刻を `?` でバインドする）:
+ *
+ * ```sql
+ * -- 1. likes
+ * INSERT INTO likes (userId, postId, createdAt) VALUES (?, ?, ?) ON CONFLICT DO NOTHING;
+ * -- 2. notifications（自分の投稿なら発行しない）
+ * INSERT INTO notifications (id, type, read, fromId, toId, postId, createdAt)
+ * VALUES (?, ?, ?, ?, ?, ?, ?)
+ * ON CONFLICT DO NOTHING;
+ * ```
+ *
+ * @param input.userId - いいねするユーザーの ID（ログイン中のユーザー）
+ * @param input.postId - いいねする投稿の ID
+ * @param input.authorId - 投稿者のユーザー ID（通知の宛先。本人なら通知しない）
+ * @returns 何も返さない Effect（void）
+ * @throws ForeignKeyConstraintError 投稿かアカウントが削除済みのとき（外部キー違反。handler で → 404）
+ * @throws DatabaseError それ以外で D1 へのクエリが失敗したとき（→ 503）
+ */
+export function createLike(input: z.infer<typeof CreateLikeInput>) {
+  const { userId, postId, authorId } = input
+  return Effect.tryPromise({
+    try: async () => {
+      const insertLike = db.insert(likes).values({ userId, postId }).onConflictDoNothing()
+      if (userId === authorId) {
+        await db.batch([insertLike])
+        return
+      }
+      await db.batch([
+        insertLike,
+        db
+          .insert(notifications)
+          .values({ type: 'like', fromId: userId, toId: authorId, postId })
+          .onConflictDoNothing(),
+      ])
+    },
+    catch: (cause) =>
+      // 外部キー違反（投稿かアカウントが削除済み）は ForeignKeyConstraintError にする。drizzle は D1 の例外を cause に包んでいる。
+      cause instanceof Error &&
+      cause.cause instanceof Error &&
+      cause.cause.message.includes('FOREIGN KEY constraint failed')
+        ? new ForeignKeyConstraintError({ cause })
+        : new DatabaseError({ cause }),
+  })
+}
+
+const DeleteLikeInput = z
+  .object({
+    userId: z.string().meta({
+      description: 'いいねを取り消すユーザーの ID。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    postId: z
+      .string()
+      .meta({ description: '対象の投稿 ID。', example: 'k9x2m4p7q1r8s3t6u0v5w2y8' }),
+  })
+  .readonly()
+  .meta({
+    description: 'いいねを削除する入力',
+    example: { userId: 'tz4a98xxat96iws9zmbrgj3a', postId: 'k9x2m4p7q1r8s3t6u0v5w2y8' },
+  })
+
+/**
+ * いいねを 1 件取り消す。複合 PK で 1 行に特定でき、行がなければ何もしない（冪等）。
+ * 送った通知は消さない（いいねを繰り返したときに通知が増えないよう、一意制約で 1 件に保つため）。
+ *
+ * ```mermaid
+ * erDiagram
+ *   likes {
+ *     string userId PK, FK "いいねしたユーザー（users.id）"
+ *     string postId PK, FK "いいねされた投稿（posts.id）"
+ *     datetime createdAt "作成日時"
+ *   }
+ * ```
+ *
+ * 発行される SQL:
+ *
+ * ```sql
+ * DELETE FROM likes WHERE (userId = ? AND postId = ?)
+ * ```
+ *
+ * @param input.userId - いいねを取り消すユーザーの ID（ログイン中のユーザー）
+ * @param input.postId - 対象の投稿 ID
+ * @returns D1 の実行結果を返す Effect（行は返さない）
+ * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
+ */
+export function deleteLike(input: z.infer<typeof DeleteLikeInput>) {
+  const { userId, postId } = input
+  return Effect.tryPromise({
+    try: () => db.delete(likes).where(and(eq(likes.userId, userId), eq(likes.postId, postId))),
+    catch: (cause) => new DatabaseError({ cause }),
+  })
+}
+
+const CreateBookmarkInput = z
+  .object({
+    userId: z.string().meta({
+      description: 'ブックマークするユーザーの ID。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    postId: z
+      .string()
+      .meta({ description: 'ブックマークする投稿の ID。', example: 'k9x2m4p7q1r8s3t6u0v5w2y8' }),
+  })
+  .readonly()
+  .meta({
+    description: 'ブックマークを作成する入力',
+    example: { userId: 'tz4a98xxat96iws9zmbrgj3a', postId: 'k9x2m4p7q1r8s3t6u0v5w2y8' },
+  })
+
+/**
+ * ブックマークを 1 件追加する。複合 PK (userId, postId) と ON CONFLICT DO NOTHING で冪等になる
+ * （すでにブックマーク済みでもエラーにしない。ブックマークした日時も最初のまま）。通知は送らない。
+ *
+ * ```mermaid
+ * erDiagram
+ *   bookmarks {
+ *     string userId PK, FK "ブックマークしたユーザー（users.id）"
+ *     string postId PK, FK "ブックマークされた投稿（posts.id）"
+ *     datetime createdAt "作成日時"
+ *   }
+ * ```
+ *
+ * 発行される SQL（createdAt は JS 側の現在時刻を `?` でバインドする）:
+ *
+ * ```sql
+ * INSERT INTO bookmarks (userId, postId, createdAt)
+ * VALUES (?, ?, ?)
+ * ON CONFLICT DO NOTHING
+ * ```
+ *
+ * @param input.userId - ブックマークするユーザーの ID（ログイン中のユーザー）
+ * @param input.postId - ブックマークする投稿の ID
+ * @returns D1 の実行結果を返す Effect（行は返さない）
+ * @throws ForeignKeyConstraintError 投稿かアカウントが削除済みのとき（外部キー違反。handler で → 404）
+ * @throws DatabaseError それ以外で D1 へのクエリが失敗したとき（→ 503）
+ */
+export function createBookmark(input: z.infer<typeof CreateBookmarkInput>) {
+  const { userId, postId } = input
+  return Effect.tryPromise({
+    try: () => db.insert(bookmarks).values({ userId, postId }).onConflictDoNothing(),
+    catch: (cause) =>
+      // 外部キー違反（投稿かアカウントが削除済み）は ForeignKeyConstraintError にする。drizzle は D1 の例外を cause に包んでいる。
+      cause instanceof Error &&
+      cause.cause instanceof Error &&
+      cause.cause.message.includes('FOREIGN KEY constraint failed')
+        ? new ForeignKeyConstraintError({ cause })
+        : new DatabaseError({ cause }),
+  })
+}
+
+const DeleteBookmarkInput = z
+  .object({
+    userId: z.string().meta({
+      description: 'ブックマークを外すユーザーの ID。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    postId: z
+      .string()
+      .meta({ description: '対象の投稿 ID。', example: 'k9x2m4p7q1r8s3t6u0v5w2y8' }),
+  })
+  .readonly()
+  .meta({
+    description: 'ブックマークを削除する入力',
+    example: { userId: 'tz4a98xxat96iws9zmbrgj3a', postId: 'k9x2m4p7q1r8s3t6u0v5w2y8' },
+  })
+
+/**
+ * ブックマークを 1 件外す。複合 PK で 1 行に特定でき、行がなければ何もしない（冪等）。
+ *
+ * ```mermaid
+ * erDiagram
+ *   bookmarks {
+ *     string userId PK, FK "ブックマークしたユーザー（users.id）"
+ *     string postId PK, FK "ブックマークされた投稿（posts.id）"
+ *     datetime createdAt "作成日時"
+ *   }
+ * ```
+ *
+ * 発行される SQL:
+ *
+ * ```sql
+ * DELETE FROM bookmarks WHERE (userId = ? AND postId = ?)
+ * ```
+ *
+ * @param input.userId - ブックマークを外すユーザーの ID（ログイン中のユーザー）
+ * @param input.postId - 対象の投稿 ID
+ * @returns D1 の実行結果を返す Effect（行は返さない）
+ * @throws DatabaseError D1 へのクエリが失敗したとき（→ 503）
+ */
+export function deleteBookmark(input: z.infer<typeof DeleteBookmarkInput>) {
+  const { userId, postId } = input
+  return Effect.tryPromise({
+    try: () =>
+      db.delete(bookmarks).where(and(eq(bookmarks.userId, userId), eq(bookmarks.postId, postId))),
     catch: (cause) => new DatabaseError({ cause }),
   })
 }

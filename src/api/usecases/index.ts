@@ -1,4 +1,5 @@
 export * from './auth'
+export * from './comments'
 export * from './image'
 export * from './notifications'
 export * from './posts'

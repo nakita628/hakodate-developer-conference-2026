@@ -1,6 +1,8 @@
 Enum NotificationType {
   follow
   mention
+  like
+  comment
 }
 
 Table users {
@@ -76,6 +78,34 @@ Table reposts {
   }
 }
 
+Table likes {
+  userId String [not null, note: 'いいねしたユーザーの ID']
+  postId String [not null, note: 'いいねされた投稿の ID']
+  createdAt DateTime [default: `now()`, not null, note: '作成日時']
+
+  indexes {
+    (userId, postId) [pk]
+  }
+}
+
+Table bookmarks {
+  userId String [not null, note: 'ブックマークしたユーザーの ID']
+  postId String [not null, note: 'ブックマークされた投稿の ID']
+  createdAt DateTime [default: `now()`, not null, note: '作成日時']
+
+  indexes {
+    (userId, postId) [pk]
+  }
+}
+
+Table comments {
+  id String [pk, note: 'コメント ID']
+  text String [not null, note: '本文']
+  postId String [not null, note: 'コメントされた投稿の ID']
+  authorId String [not null, note: 'コメントを書いたユーザーの ID']
+  createdAt DateTime [default: `now()`, not null, note: '作成日時']
+}
+
 Table mentions {
   postId String [not null, note: '投稿 ID']
   userId String [not null, note: 'メンションされたユーザーの ID']
@@ -92,7 +122,7 @@ Table notifications {
   read Boolean [default: false, not null, note: '既読フラグ']
   fromId String [not null, note: '通知を発生させたユーザーの ID']
   toId String [not null, note: '通知先ユーザーの ID']
-  postId String [note: '通知のもとになった投稿の ID（mention のときだけ。follow では null）']
+  postId String [note: '通知のもとになった投稿の ID（mention / like / comment のとき。follow では null）']
   createdAt DateTime [default: `now()`, not null, note: '作成日時']
 
   indexes {
@@ -113,6 +143,18 @@ Ref follows_followingId_fk: follows.followingId > users.id [delete: cascade]
 Ref reposts_userId_fk: reposts.userId > users.id [delete: cascade]
 
 Ref reposts_postId_fk: reposts.postId > posts.id [delete: cascade]
+
+Ref likes_userId_fk: likes.userId > users.id [delete: cascade]
+
+Ref likes_postId_fk: likes.postId > posts.id [delete: cascade]
+
+Ref bookmarks_userId_fk: bookmarks.userId > users.id [delete: cascade]
+
+Ref bookmarks_postId_fk: bookmarks.postId > posts.id [delete: cascade]
+
+Ref comments_postId_fk: comments.postId > posts.id [delete: cascade]
+
+Ref comments_authorId_fk: comments.authorId > users.id [delete: cascade]
 
 Ref mentions_postId_fk: mentions.postId > posts.id [delete: cascade]
 

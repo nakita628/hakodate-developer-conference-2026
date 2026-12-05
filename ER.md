@@ -7,6 +7,12 @@ erDiagram
     users ||--o{ follows : "(id) - (followingId)"
     users ||--o{ reposts : "(id) - (userId)"
     posts ||--o{ reposts : "(id) - (postId)"
+    users ||--o{ likes : "(id) - (userId)"
+    posts ||--o{ likes : "(id) - (postId)"
+    users ||--o{ bookmarks : "(id) - (userId)"
+    posts ||--o{ bookmarks : "(id) - (postId)"
+    posts ||--o{ comments : "(id) - (postId)"
+    users ||--o{ comments : "(id) - (authorId)"
     posts ||--o{ mentions : "(id) - (postId)"
     users ||--o{ mentions : "(id) - (userId)"
     users ||--o{ notifications : "(id) - (fromId)"
@@ -71,6 +77,23 @@ erDiagram
         string postId PK, FK "投稿 ID"
         datetime createdAt "作成日時"
     }
+    likes {
+        string userId PK, FK "いいねしたユーザーの ID"
+        string postId PK, FK "いいねされた投稿の ID"
+        datetime createdAt "作成日時"
+    }
+    bookmarks {
+        string userId PK, FK "ブックマークしたユーザーの ID"
+        string postId PK, FK "ブックマークされた投稿の ID"
+        datetime createdAt "作成日時"
+    }
+    comments {
+        string id PK "コメント ID"
+        string text "本文"
+        string postId FK "コメントされた投稿の ID"
+        string authorId FK "コメントを書いたユーザーの ID"
+        datetime createdAt "作成日時"
+    }
     mentions {
         string postId PK, FK "投稿 ID"
         string userId PK, FK "メンションされたユーザーの ID"
@@ -82,7 +105,7 @@ erDiagram
         boolean read "既読フラグ"
         string fromId FK, UK "通知を発生させたユーザーの ID"
         string toId FK, UK "通知先ユーザーの ID"
-        string postId FK, UK "通知のもとになった投稿の ID（mention のときだけ。follow では null）"
+        string postId FK, UK "通知のもとになった投稿の ID（mention / like / comment のとき。follow では null）"
         datetime createdAt "作成日時"
     }
 ```

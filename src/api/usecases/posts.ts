@@ -14,9 +14,9 @@ import * as UserService from '@/api/services'
 const ReadPostsInput = z
   .object({
     feed: z
-      .enum(['all', 'following'])
+      .enum(['all', 'following', 'bookmarks'])
       .optional()
-      .meta({ description: 'フィードの種類（all または following）。', example: 'all' }),
+      .meta({ description: 'フィードの種類（all / following / bookmarks）。', example: 'all' }),
     authorUsername: z
       .string()
       .brand<'Username'>()
@@ -28,7 +28,8 @@ const ReadPostsInput = z
     }),
     rows: z.number().brand<'Rows'>().meta({ description: '1 ページあたりの件数。', example: 20 }),
     viewerId: z.string().brand<'UserId'>().meta({
-      description: '閲覧者のユーザー ID。リポスト済みかの判定と、feed=following の絞り込みに使う。',
+      description:
+        '閲覧者のユーザー ID。リポスト・いいね・ブックマーク済みかの判定と、feed=following / bookmarks の絞り込みに使う。',
       example: 'tz4a98xxat96iws9zmbrgj3a',
     }),
   })
@@ -41,7 +42,7 @@ const ReadPostsInput = z
 /**
  * フィードの投稿を 1 ページ分読み込み、投稿者やリポスト情報をつけて返す。
  *
- * 絞り込みの優先順は authorUsername → feed=following → 全体フィード。
+ * 絞り込みの優先順は authorUsername → feed=following → feed=bookmarks → 全体フィード。
  * authorUsername のユーザーが存在しないときはエラーにせず空のページを返す。
  * 次のページのカーソルは、1 ページ分ちょうど取れたときだけ作る（それより少なければ、もう次はない）。
  *
@@ -61,22 +62,24 @@ const ReadPostsInput = z
  *     end
  *   else feed = following
  *     U->>S: readFollowingPosts（フォロー中のユーザーの投稿）
+ *   else feed = bookmarks
+ *     U->>S: readBookmarkedPosts（自分がブックマークした投稿。ブックマークした新しい順）
  *   else 既定
  *     U->>S: readPosts（全体フィード）
  *   end
  *   S-->>U: baseRecords
  *   opt baseRecords が空でない
  *     U->>S: readPostParts
- *     S-->>U: parts（投稿者・リポストした人 / リポスト数 / 閲覧者がリポスト済みか / メンションされたユーザー）
+ *     S-->>U: parts（投稿者・リポストした人 / リポスト・いいね・コメントの数 / 閲覧者がリポスト・いいね・ブックマーク済みか / メンションされたユーザー）
  *   end
  *   Note over U: makePosts で組み立て
  * ```
  *
- * @param input.feed - `all` / `following`。省略時は全体（任意）
+ * @param input.feed - `all` / `following` / `bookmarks`。省略時は全体（任意）
  * @param input.authorUsername - このユーザーの投稿だけに絞る（任意）
  * @param input.cursor - 前のページの nextCursor。任意
  * @param input.rows - 1 ページの件数
- * @param input.viewerId - 閲覧者。following の絞り込みとリポスト済みの判定に使う
+ * @param input.viewerId - 閲覧者。following / bookmarks の絞り込みと、リポスト・いいね・ブックマーク済みの判定に使う
  * @returns `{ items, nextCursor }`。items は組み立て済みの投稿（画像は配信 URL に変換済み、新しい順）、
  *   nextCursor は次のページのカーソル（もうなければ null）
  * @throws DatabaseError D1 の読み込みに失敗したとき（→ 503）
@@ -98,6 +101,9 @@ export function readPosts(input: z.infer<typeof ReadPostsInput>) {
       if (feed === 'following') {
         return yield* PostService.readFollowingPosts({ viewerId, ...page })
       }
+      if (feed === 'bookmarks') {
+        return yield* PostService.readBookmarkedPosts({ viewerId, ...page })
+      }
       return yield* PostService.readPosts(page)
     })
     const postIds = baseRecords.map((value) => value.id)
@@ -109,7 +115,16 @@ export function readPosts(input: z.infer<typeof ReadPostsInput>) {
     ]
     const parts =
       baseRecords.length === 0
-        ? { authors: [], repostCounts: [], repostedPostIds: [], mentions: [] }
+        ? {
+            authors: [],
+            repostCounts: [],
+            repostedPostIds: [],
+            likeCounts: [],
+            likedPostIds: [],
+            commentCounts: [],
+            bookmarkedPostIds: [],
+            mentions: [],
+          }
         : yield* PostService.readPostParts({ postIds, authorIds: userIds, viewerId })
     return {
       items: PostDomain.makePosts({ posts: baseRecords, postParts: parts }),
@@ -498,6 +513,271 @@ export function deleteRepost(input: z.infer<typeof DeleteRepostInput>) {
       return yield* Effect.fail(new NotFoundError({ message: '投稿が見つかりません' }))
     }
     yield* PostService.deleteRepost({ userId, postId })
+    const parts = yield* PostService.readPostParts({
+      postIds: [baseRecord.id],
+      authorIds: [baseRecord.authorId],
+      viewerId: userId,
+    })
+    const post = PostDomain.makePost({ post: baseRecord, postParts: parts })
+    if (post === undefined) {
+      // 読み込みの途中で投稿者のアカウントが削除された
+      return yield* Effect.fail(new NotFoundError({ message: '投稿が見つかりません' }))
+    }
+    return post
+  })
+}
+
+const CreateLikeInput = z
+  .object({
+    postId: z.string().brand<'PostId'>().meta({
+      description: '投稿 ID（サーバー発行の cuid2、英数字 24 文字）。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    userId: z
+      .string()
+      .brand<'UserId'>()
+      .meta({ description: '操作するユーザーの ID。', example: 'tz4a98xxat96iws9zmbrgj3a' }),
+  })
+  .readonly()
+  .meta({
+    description: 'いいねを作成する入力',
+    example: { postId: 'tz4a98xxat96iws9zmbrgj3a', userId: 'tz4a98xxat96iws9zmbrgj3a' },
+  })
+
+/**
+ * 投稿にいいねし、いいね後の投稿を返す。すでにいいね済みなら何もしない（冪等）。
+ * 自分以外の投稿なら、投稿者に通知（type = like）を送る（同じ投稿へのいいねの通知は 1 人につき 1 件）。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant U as createLike
+ *   participant S as PostService (D1)
+ *   U->>S: readPost
+ *   alt 見つからない
+ *     S-->>U: なし
+ *     U-->>U: NotFoundError
+ *   else 見つかった
+ *     S-->>U: baseRecord（authorId = 通知の宛先）
+ *     U->>S: createLike（likes と、自分以外への通知を 1 回の batch で挿入。ON CONFLICT DO NOTHING）
+ *     Note over U: 直前に投稿か自分のアカウントが削除されていれば ForeignKeyConstraintError で失敗する
+ *     U->>S: readPostParts
+ *     S-->>U: parts（いいね数・いいね済みは更新後の値）
+ *     Note over U: makePost で組み立て（投稿者を解決できず undefined なら NotFoundError）
+ *   end
+ * ```
+ *
+ * @param input.postId - いいねする投稿の ID
+ * @param input.userId - いいねするユーザー = ログイン中ユーザー
+ * @returns いいね後の投稿（いいね数といいね済みフラグが反映されている）
+ * @throws NotFoundError 投稿が存在しないとき。読み込みの途中で投稿者のアカウントが削除されたときも含む（→ 404）
+ * @throws ForeignKeyConstraintError 書き込みの直前に投稿か自分のアカウントが削除されたとき（→ 404）
+ * @throws DatabaseError D1 の読み書きに失敗したとき（→ 503）
+ */
+export function createLike(input: z.infer<typeof CreateLikeInput>) {
+  return Effect.gen(function* () {
+    const { postId, userId } = input
+    const baseRecord = yield* PostService.readPost({ postId })
+    if (baseRecord === undefined) {
+      return yield* Effect.fail(new NotFoundError({ message: '投稿が見つかりません' }))
+    }
+    yield* PostService.createLike({ userId, postId, authorId: baseRecord.authorId })
+    const parts = yield* PostService.readPostParts({
+      postIds: [baseRecord.id],
+      authorIds: [baseRecord.authorId],
+      viewerId: userId,
+    })
+    const post = PostDomain.makePost({ post: baseRecord, postParts: parts })
+    if (post === undefined) {
+      // 読み込みの途中で投稿者のアカウントが削除された
+      return yield* Effect.fail(new NotFoundError({ message: '投稿が見つかりません' }))
+    }
+    return post
+  })
+}
+
+const DeleteLikeInput = z
+  .object({
+    postId: z.string().brand<'PostId'>().meta({
+      description: '投稿 ID（サーバー発行の cuid2、英数字 24 文字）。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    userId: z
+      .string()
+      .brand<'UserId'>()
+      .meta({ description: '操作するユーザーの ID。', example: 'tz4a98xxat96iws9zmbrgj3a' }),
+  })
+  .readonly()
+  .meta({
+    description: 'いいねを削除する入力',
+    example: { postId: 'tz4a98xxat96iws9zmbrgj3a', userId: 'tz4a98xxat96iws9zmbrgj3a' },
+  })
+
+/**
+ * いいねを取り消し、取り消し後の投稿を返す。いいねしていなければ何もしない（冪等）。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant U as deleteLike
+ *   participant S as PostService (D1)
+ *   U->>S: readPost
+ *   alt 見つからない
+ *     S-->>U: なし
+ *     U-->>U: NotFoundError
+ *   else 見つかった
+ *     S-->>U: baseRecord
+ *     U->>S: deleteLike
+ *     U->>S: readPostParts
+ *     S-->>U: parts（いいね数・いいね済みは更新後の値）
+ *     Note over U: makePost で組み立て（投稿者を解決できず undefined なら NotFoundError）
+ *   end
+ * ```
+ *
+ * @param input.postId - 対象の投稿の ID
+ * @param input.userId - いいねを取り消すユーザー = ログイン中ユーザー
+ * @returns 取り消し後の投稿（いいね数といいね済みフラグが反映されている）
+ * @throws NotFoundError 投稿が存在しないとき。読み込みの途中で投稿者のアカウントが削除されたときも含む（→ 404）
+ * @throws DatabaseError D1 の読み書きに失敗したとき（→ 503）
+ */
+export function deleteLike(input: z.infer<typeof DeleteLikeInput>) {
+  return Effect.gen(function* () {
+    const { postId, userId } = input
+    const baseRecord = yield* PostService.readPost({ postId })
+    if (baseRecord === undefined) {
+      return yield* Effect.fail(new NotFoundError({ message: '投稿が見つかりません' }))
+    }
+    yield* PostService.deleteLike({ userId, postId })
+    const parts = yield* PostService.readPostParts({
+      postIds: [baseRecord.id],
+      authorIds: [baseRecord.authorId],
+      viewerId: userId,
+    })
+    const post = PostDomain.makePost({ post: baseRecord, postParts: parts })
+    if (post === undefined) {
+      // 読み込みの途中で投稿者のアカウントが削除された
+      return yield* Effect.fail(new NotFoundError({ message: '投稿が見つかりません' }))
+    }
+    return post
+  })
+}
+
+const CreateBookmarkInput = z
+  .object({
+    postId: z.string().brand<'PostId'>().meta({
+      description: '投稿 ID（サーバー発行の cuid2、英数字 24 文字）。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    userId: z
+      .string()
+      .brand<'UserId'>()
+      .meta({ description: '操作するユーザーの ID。', example: 'tz4a98xxat96iws9zmbrgj3a' }),
+  })
+  .readonly()
+  .meta({
+    description: 'ブックマークを作成する入力',
+    example: { postId: 'tz4a98xxat96iws9zmbrgj3a', userId: 'tz4a98xxat96iws9zmbrgj3a' },
+  })
+
+/**
+ * 投稿をブックマークし、ブックマーク後の投稿を返す。すでにブックマーク済みなら何もしない（冪等）。通知は送らない。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant U as createBookmark
+ *   participant S as PostService (D1)
+ *   U->>S: readPost
+ *   alt 見つからない
+ *     S-->>U: なし
+ *     U-->>U: NotFoundError
+ *   else 見つかった
+ *     S-->>U: baseRecord
+ *     U->>S: createBookmark（ON CONFLICT DO NOTHING）
+ *     Note over U: 直前に投稿か自分のアカウントが削除されていれば ForeignKeyConstraintError で失敗する
+ *     U->>S: readPostParts
+ *     S-->>U: parts（ブックマーク済みは更新後の値）
+ *     Note over U: makePost で組み立て（投稿者を解決できず undefined なら NotFoundError）
+ *   end
+ * ```
+ *
+ * @param input.postId - ブックマークする投稿の ID
+ * @param input.userId - ブックマークするユーザー = ログイン中ユーザー
+ * @returns ブックマーク後の投稿（ブックマーク済みフラグが反映されている）
+ * @throws NotFoundError 投稿が存在しないとき。読み込みの途中で投稿者のアカウントが削除されたときも含む（→ 404）
+ * @throws ForeignKeyConstraintError 書き込みの直前に投稿か自分のアカウントが削除されたとき（→ 404）
+ * @throws DatabaseError D1 の読み書きに失敗したとき（→ 503）
+ */
+export function createBookmark(input: z.infer<typeof CreateBookmarkInput>) {
+  return Effect.gen(function* () {
+    const { postId, userId } = input
+    const baseRecord = yield* PostService.readPost({ postId })
+    if (baseRecord === undefined) {
+      return yield* Effect.fail(new NotFoundError({ message: '投稿が見つかりません' }))
+    }
+    yield* PostService.createBookmark({ userId, postId })
+    const parts = yield* PostService.readPostParts({
+      postIds: [baseRecord.id],
+      authorIds: [baseRecord.authorId],
+      viewerId: userId,
+    })
+    const post = PostDomain.makePost({ post: baseRecord, postParts: parts })
+    if (post === undefined) {
+      // 読み込みの途中で投稿者のアカウントが削除された
+      return yield* Effect.fail(new NotFoundError({ message: '投稿が見つかりません' }))
+    }
+    return post
+  })
+}
+
+const DeleteBookmarkInput = z
+  .object({
+    postId: z.string().brand<'PostId'>().meta({
+      description: '投稿 ID（サーバー発行の cuid2、英数字 24 文字）。',
+      example: 'tz4a98xxat96iws9zmbrgj3a',
+    }),
+    userId: z
+      .string()
+      .brand<'UserId'>()
+      .meta({ description: '操作するユーザーの ID。', example: 'tz4a98xxat96iws9zmbrgj3a' }),
+  })
+  .readonly()
+  .meta({
+    description: 'ブックマークを削除する入力',
+    example: { postId: 'tz4a98xxat96iws9zmbrgj3a', userId: 'tz4a98xxat96iws9zmbrgj3a' },
+  })
+
+/**
+ * ブックマークを外し、外したあとの投稿を返す。ブックマークしていなければ何もしない（冪等）。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant U as deleteBookmark
+ *   participant S as PostService (D1)
+ *   U->>S: readPost
+ *   alt 見つからない
+ *     S-->>U: なし
+ *     U-->>U: NotFoundError
+ *   else 見つかった
+ *     S-->>U: baseRecord
+ *     U->>S: deleteBookmark
+ *     U->>S: readPostParts
+ *     S-->>U: parts（ブックマーク済みは更新後の値）
+ *     Note over U: makePost で組み立て（投稿者を解決できず undefined なら NotFoundError）
+ *   end
+ * ```
+ *
+ * @param input.postId - 対象の投稿の ID
+ * @param input.userId - ブックマークを外すユーザー = ログイン中ユーザー
+ * @returns 外したあとの投稿（ブックマーク済みフラグが反映されている）
+ * @throws NotFoundError 投稿が存在しないとき。読み込みの途中で投稿者のアカウントが削除されたときも含む（→ 404）
+ * @throws DatabaseError D1 の読み書きに失敗したとき（→ 503）
+ */
+export function deleteBookmark(input: z.infer<typeof DeleteBookmarkInput>) {
+  return Effect.gen(function* () {
+    const { postId, userId } = input
+    const baseRecord = yield* PostService.readPost({ postId })
+    if (baseRecord === undefined) {
+      return yield* Effect.fail(new NotFoundError({ message: '投稿が見つかりません' }))
+    }
+    yield* PostService.deleteBookmark({ userId, postId })
     const parts = yield* PostService.readPostParts({
       postIds: [baseRecord.id],
       authorIds: [baseRecord.authorId],

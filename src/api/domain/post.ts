@@ -39,6 +39,14 @@ const MakePostsInput = z
           .array(z.object({ postId: z.string(), count: z.number() }).readonly())
           .readonly(),
         repostedPostIds: z.array(z.object({ postId: z.string() }).readonly()).readonly(),
+        likeCounts: z
+          .array(z.object({ postId: z.string(), count: z.number() }).readonly())
+          .readonly(),
+        likedPostIds: z.array(z.object({ postId: z.string() }).readonly()).readonly(),
+        commentCounts: z
+          .array(z.object({ postId: z.string(), count: z.number() }).readonly())
+          .readonly(),
+        bookmarkedPostIds: z.array(z.object({ postId: z.string() }).readonly()).readonly(),
         mentions: z
           .array(
             z
@@ -68,6 +76,10 @@ const MakePostsInput = z
           ],
           repostCounts: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8', count: 3 }],
           repostedPostIds: [],
+          likeCounts: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8', count: 12 }],
+          likedPostIds: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8' }],
+          commentCounts: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8', count: 2 }],
+          bookmarkedPostIds: [],
           mentions: [],
         },
       }),
@@ -77,7 +89,16 @@ const MakePostsInput = z
     description: '投稿一覧を組み立てる入力',
     example: {
       posts: [],
-      postParts: { authors: [], repostCounts: [], repostedPostIds: [], mentions: [] },
+      postParts: {
+        authors: [],
+        repostCounts: [],
+        repostedPostIds: [],
+        likeCounts: [],
+        likedPostIds: [],
+        commentCounts: [],
+        bookmarkedPostIds: [],
+        mentions: [],
+      },
     },
   })
 
@@ -95,12 +116,16 @@ const MakePostsInput = z
  * - text / img が null の投稿は、そのキー自体を出力に含めない
  * - img は配信 URL（`/api/media/...`）に変換する
  * - repostCount は repostCounts にない投稿なら 0、reposted は閲覧者がリポスト済みなら true
+ * - likeCount / commentCount も同じく、likeCounts / commentCounts にない投稿なら 0
+ * - liked / bookmarked は、閲覧者がいいね済み / ブックマーク済みなら true
  * - repostedBy はリポスト経由で並んだ行（repostedById がある行）にだけ付く
  * - mentions はその投稿でメンションされたユーザー（postParts.mentions の順のまま。なければ空配列）
  *
  * @param input.posts - 投稿の行（readPosts / readPostsByAuthor / readFollowingPosts などの結果）
  * @param input.postParts - authors（投稿者とリポストした人）/ repostCounts（投稿ごとのリポスト数）/
- *   repostedPostIds（閲覧者がリポスト済みの投稿 ID）/ mentions（投稿ごとの、メンションされたユーザー）
+ *   repostedPostIds（閲覧者がリポスト済みの投稿 ID）/ likeCounts（投稿ごとのいいね数）/
+ *   likedPostIds（閲覧者がいいね済みの投稿 ID）/ commentCounts（投稿ごとのコメント数）/
+ *   bookmarkedPostIds（閲覧者がブックマーク済みの投稿 ID）/ mentions（投稿ごとの、メンションされたユーザー）
  * @returns レスポンス用の投稿の配列（入力の順を保つ。投稿者を解決できない行は除く）
  *
  * @example
@@ -121,6 +146,10 @@ const MakePostsInput = z
  *     authors: [{ id: 'tz4a98xxat96iws9zmbrgj3a', username: 'alice', fullName: 'Alice', profileImg: null }],
  *     repostCounts: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8', count: 3 }],
  *     repostedPostIds: [],
+ *     likeCounts: [],
+ *     likedPostIds: [],
+ *     commentCounts: [],
+ *     bookmarkedPostIds: [],
  *     mentions: [],
  *   },
  * })
@@ -130,6 +159,10 @@ const MakePostsInput = z
  * //   author: { id: 'tz4a98xxat96iws9zmbrgj3a', username: 'alice', fullName: 'Alice', profileImg: null },
  * //   repostCount: 3,
  * //   reposted: false,
+ * //   likeCount: 0,
+ * //   liked: false,
+ * //   commentCount: 0,
+ * //   bookmarked: false,
  * //   mentions: [],
  * //   createdAt: Date(2026-01-15T09:30:00.000Z),
  * //   updatedAt: Date(2026-01-15T09:30:00.000Z),
@@ -143,6 +176,14 @@ export function makePosts(input: z.infer<typeof MakePostsInput>) {
     postParts.repostCounts.map((repost) => [repost.postId, repost.count] as const),
   )
   const repostedPostIds = new Set(postParts.repostedPostIds.map((repost) => repost.postId))
+  const likeCountByPostId = new Map(
+    postParts.likeCounts.map((like) => [like.postId, like.count] as const),
+  )
+  const likedPostIds = new Set(postParts.likedPostIds.map((like) => like.postId))
+  const commentCountByPostId = new Map(
+    postParts.commentCounts.map((comment) => [comment.postId, comment.count] as const),
+  )
+  const bookmarkedPostIds = new Set(postParts.bookmarkedPostIds.map((bookmark) => bookmark.postId))
   const mentionsByPostId = Map.groupBy(postParts.mentions, (mention) => mention.postId)
   return posts.flatMap((post) => {
     const author = authorById.get(post.authorId)
@@ -156,6 +197,10 @@ export function makePosts(input: z.infer<typeof MakePostsInput>) {
         author: UserDomain.makeUserSummary(author),
         repostCount: repostCountByPostId.get(post.id) ?? 0,
         reposted: repostedPostIds.has(post.id),
+        likeCount: likeCountByPostId.get(post.id) ?? 0,
+        liked: likedPostIds.has(post.id),
+        commentCount: commentCountByPostId.get(post.id) ?? 0,
+        bookmarked: bookmarkedPostIds.has(post.id),
         ...(repostedBy !== undefined ? { repostedBy: UserDomain.makeUserSummary(repostedBy) } : {}),
         mentions: (mentionsByPostId.get(post.id) ?? []).map((mention) =>
           UserDomain.makeUserSummary(mention),
@@ -208,6 +253,14 @@ const MakePostInput = z
           .array(z.object({ postId: z.string(), count: z.number() }).readonly())
           .readonly(),
         repostedPostIds: z.array(z.object({ postId: z.string() }).readonly()).readonly(),
+        likeCounts: z
+          .array(z.object({ postId: z.string(), count: z.number() }).readonly())
+          .readonly(),
+        likedPostIds: z.array(z.object({ postId: z.string() }).readonly()).readonly(),
+        commentCounts: z
+          .array(z.object({ postId: z.string(), count: z.number() }).readonly())
+          .readonly(),
+        bookmarkedPostIds: z.array(z.object({ postId: z.string() }).readonly()).readonly(),
         mentions: z
           .array(
             z
@@ -237,6 +290,10 @@ const MakePostInput = z
           ],
           repostCounts: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8', count: 3 }],
           repostedPostIds: [],
+          likeCounts: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8', count: 12 }],
+          likedPostIds: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8' }],
+          commentCounts: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8', count: 2 }],
+          bookmarkedPostIds: [],
           mentions: [],
         },
       }),
@@ -247,7 +304,7 @@ const MakePostInput = z
 /**
  * 投稿の行 1 件と付随データから、レスポンス用の投稿を 1 件組み立てる。D1 には触れない純粋関数。
  *
- * 単体取得と、書き込み（投稿の作成・リポスト・リポスト取り消し）のあとの組み直しで使う。中身は makePosts に 1 行だけ渡して先頭を返す
+ * 単体取得と、書き込み（投稿の作成・リポスト・いいね・ブックマークとその取り消し）のあとの組み直しで使う。中身は makePosts に 1 行だけ渡して先頭を返す
  * 薄いラッパー。投稿者を解決できないとき（読み込みの途中でアカウントが削除された場合など）は
  * undefined を返すので、呼び出し側の usecase が NotFoundError にする。
  *
@@ -270,11 +327,16 @@ const MakePostInput = z
  *     authors: [{ id: 'tz4a98xxat96iws9zmbrgj3a', username: 'alice', fullName: 'Alice', profileImg: null }],
  *     repostCounts: [],
  *     repostedPostIds: [{ postId: 'k9x2m4p7q1r8s3t6u0v5w2y8' }],
+ *     likeCounts: [],
+ *     likedPostIds: [],
+ *     commentCounts: [],
+ *     bookmarkedPostIds: [],
  *     mentions: [],
  *   },
  * })
  * // => { id: 'k9x2m4p7q1r8s3t6u0v5w2y8', img: '/api/media/posts/k9x2m4p7q1r8s3t6u0v5w2y8',
- * //      author: { ... }, repostCount: 0, reposted: true, mentions: [], createdAt: Date(...), updatedAt: Date(...) }
+ * //      author: { ... }, repostCount: 0, reposted: true, likeCount: 0, liked: false, commentCount: 0,
+ * //      bookmarked: false, mentions: [], createdAt: Date(...), updatedAt: Date(...) }
  * //    （text が null なので text キーはない）
  * ```
  */
